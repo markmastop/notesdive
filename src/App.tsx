@@ -1416,14 +1416,7 @@ export default function App() {
           </section>
         )}
       </main>
-      <div className="research-rail">
-        <button ref={researchToggle} className={`research-tab${researchOpen ? " active" : ""}`}
-          aria-label="Toggle research assistant" aria-expanded={researchOpen} aria-controls="research-drawer"
-          title="Research assistant" onClick={() => { setResearchStarted(true); setResearchOpen((value) => !value); }}>
-          <Search size={16} /><span>Research</span>{researchOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
-        </button>
-      </div>
-      <div id="research-drawer" className="research-drawer" hidden={!researchOpen}
+      <div id="research-sidebar" className="research-sidebar" hidden={!researchOpen}
         onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); closeResearch(); } }}>
         {researchStarted && <ResearchPanel noteId={researchNote?.id ?? null} noteName={researchNote?.name ?? null}
           noteText={researchNote?.text ?? ""} disabled={!researchNote || state.busy || state.conflict || !!state.error}
@@ -1434,6 +1427,13 @@ export default function App() {
             session.edit(`${current.text}${current.text.endsWith("\n\n") ? "" : current.text.endsWith("\n") ? "\n" : "\n\n"}${markdown}`);
             return true;
           }} />}
+      </div>
+      <div className="research-rail">
+        <button ref={researchToggle} className={`research-tab${researchOpen ? " active" : ""}`}
+          aria-label="Toggle research assistant" aria-expanded={researchOpen} aria-controls="research-sidebar"
+          title="Research assistant" onClick={() => { setResearchStarted(true); setResearchOpen((value) => !value); }}>
+          <Search size={16} /><span>Research</span>{researchOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
+        </button>
       </div>
 
       {modal && (

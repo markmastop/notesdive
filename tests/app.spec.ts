@@ -4245,7 +4245,18 @@ test("global research tab works on every screen and retains the conversation whe
   await page.evaluate(() => { (window as any).__test.research.connected = true; });
   const toggle = page.getByRole("button", { name: "Toggle research assistant" });
   const panel = page.getByRole("complementary", { name: "Research assistant" });
+  const workspace = page.getByRole("main");
+  const closedWidth = (await workspace.boundingBox())!.width;
+  const expectDockedResearch = async () => {
+    const workspaceBox = (await workspace.boundingBox())!;
+    const panelBox = (await panel.boundingBox())!;
+    const railBox = (await page.locator(".research-rail").boundingBox())!;
+    expect(workspaceBox.x + workspaceBox.width).toBeCloseTo(panelBox.x, 0);
+    expect(panelBox.x + panelBox.width).toBeCloseTo(railBox.x, 0);
+    return workspaceBox.width;
+  };
   await toggle.click();
+  expect(await expectDockedResearch()).toBeLessThan(closedWidth);
   await expect(page.getByRole("button", { name: "Home", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(panel.getByLabel("Include this note as context")).toBeDisabled();
   await panel.getByLabel("Research question").fill("A question from Home");
@@ -4268,6 +4279,7 @@ test("global research tab works on every screen and retains the conversation whe
   await panel.getByLabel("Research question").press("Escape");
   await expect(toggle).toBeFocused();
   await expect(panel).not.toBeVisible();
+  expect((await workspace.boundingBox())!.width).toBe(closedWidth);
   await toggle.click();
   await expect(panel.getByLabel("Research question")).toHaveValue("Keep this draft too");
   await panel.getByRole("button", { name: "Close research" }).click();
@@ -4284,6 +4296,7 @@ test("global research tab works on every screen and retains the conversation whe
   await page.screenshot({ path: "test-results/research-global-desktop.png", animations: "disabled" });
   await page.setViewportSize({ width: 760, height: 520 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expectDockedResearch();
   await page.screenshot({ path: "test-results/research-global-compact.png", animations: "disabled" });
 });
 
