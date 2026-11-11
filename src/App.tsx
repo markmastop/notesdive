@@ -44,6 +44,7 @@ import { DocumentSession } from "./session";
 import { watchFinderFiles } from "./finderFiles";
 import { Editor } from "./Editor";
 import { ResearchPanel } from "./ResearchPanel";
+import { ResearchSidebar } from "./ResearchSidebar";
 import { RichEditor } from "./RichEditor";
 import { exportPdf } from "./pdfExport";
 import { renderMarkdown } from "./markdown";
@@ -1416,7 +1417,7 @@ export default function App() {
           </section>
         )}
       </main>
-      <div id="research-sidebar" className="research-sidebar" hidden={!researchOpen}
+      <ResearchSidebar hidden={!researchOpen}
         onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); closeResearch(); } }}>
         {researchStarted && <ResearchPanel noteId={researchNote?.id ?? null} noteName={researchNote?.name ?? null}
           noteText={researchNote?.text ?? ""} disabled={!researchNote || state.busy || state.conflict || !!state.error}
@@ -1427,7 +1428,7 @@ export default function App() {
             session.edit(`${current.text}${current.text.endsWith("\n\n") ? "" : current.text.endsWith("\n") ? "\n" : "\n\n"}${markdown}`);
             return true;
           }} />}
-      </div>
+      </ResearchSidebar>
       <div className="research-rail">
         <button ref={researchToggle} className={`research-tab${researchOpen ? " active" : ""}`}
           aria-label="Toggle research assistant" aria-expanded={researchOpen} aria-controls="research-sidebar"

@@ -2733,7 +2733,7 @@ button svg {
 .cockpit-stream-tabs button { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 7px 10px; border-radius: 6px; color: #776a5c; font-size: 12px; overflow-wrap: anywhere; text-align: left; }
 .cockpit-stream-tabs button:hover, .cockpit-stream-tabs button[aria-pressed="true"] { background: #f3eee8; color: var(--accent-ink); }
 .cockpit-stream-description { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: #84786c; font-size: 11px; padding-bottom: 9px; }
-.cockpit-feed { display: grid; gap: 11px; }
+.cockpit-feed { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; }
 .cockpit-feed > div { padding: 13px 14px; background: #fff; border: 1px solid var(--border); border-radius: 9px; }
 .cockpit-feed-label { display: flex; align-items: center; gap: 6px; color: #776b5f; font-size: 11px; margin-bottom: 5px; overflow-wrap: anywhere; }
 .cockpit-feed-label svg { flex-shrink: 0; width: 14px; height: 14px; }
@@ -2857,9 +2857,10 @@ button svg {
 .project-file-browser .document-action-row > button[aria-current="true"] { background: color-mix(in srgb, var(--project-color) 10%, #fff); }
 .project-file-controls select { padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; background: #fff; color: inherit; }
 
-.project-tree-resizer { cursor: col-resize; touch-action: none; user-select: none; position: relative; outline-offset: -2px; }
-.project-tree-resizer::after { content: ""; position: absolute; inset: 0 4px; border-radius: 3px; }
-.project-tree-resizer:hover::after, .project-tree-resizer:focus-visible::after, .project-tree-resizer[data-dragging="true"]::after { background: var(--accent, #a55c25); }
+.pane-resizer { cursor: col-resize; touch-action: none; user-select: none; outline-offset: -2px; }
+.project-tree-resizer { position: relative; }
+.pane-resizer::after { content: ""; position: absolute; inset: 0 4px; border-radius: 3px; }
+.pane-resizer:hover::after, .pane-resizer:focus-visible::after, .pane-resizer[data-dragging="true"]::after { background: var(--accent, #a55c25); }
 
 /* Keep the selected slide and its source visible together, also in narrow readers. */
 .marp-editing .marp-stage { flex: 0 0 42%; min-height: 100px; padding: 12px; }
@@ -2884,7 +2885,16 @@ button svg {
 .research-tab { width: 100%; min-height: 160px; display: flex; align-items: center; flex-direction: column; gap: 12px; padding: 12px 4px; border: 0; border-radius: 6px 0 0 6px; background: #ece6de; color: #71593f; cursor: pointer; }
 .research-tab span { writing-mode: vertical-rl; font-size: 12px; letter-spacing: .5px; }
 .research-tab:hover, .research-tab.active { background: #e4d7c5; box-shadow: inset 2px 0 #aa7b43; }
-.research-sidebar { flex: 0 0 min(440px, 38%); min-width: 0; min-height: 0; }
+.research-sidebar {
+  position: relative;
+  flex: 0 0 auto;
+  width: min(440px, 38%);
+  min-width: 260px;
+  max-width: clamp(260px, 100% - 480px, 720px);
+  min-height: 0;
+}
+.research-resizer { position: absolute; inset: 0 auto 0 -5px; width: 11px; z-index: 1; }
+.research-resizer::before { content: ""; position: absolute; inset: calc(50% - 14px) 4px auto; height: 28px; border-radius: 2px; background: #b9aa9a; }
 .research-sidebar[hidden] { display: none; }
 .research-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; border-left: 1px solid var(--border); background: #fafbf8; color: var(--text); }
 .research-target { padding: 10px; border: 1px solid var(--border); border-radius: 5px; background: #fff; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }

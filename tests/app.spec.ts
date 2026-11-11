@@ -4301,6 +4301,43 @@ test("global research tab works on every screen and retains the conversation whe
 });
 
 
+test("research pane resizes from its left edge and restores its preferred width", async ({ page }) => {
+  await page.goto("/");
+  const toggle = page.getByRole("button", { name: "Toggle research assistant" });
+  const divider = page.getByRole("separator", { name: "Resize Research pane" });
+  const panel = page.getByRole("complementary", { name: "Research assistant" });
+  const workspace = page.getByRole("main");
+  await toggle.click();
+  await expect(divider).toHaveAttribute("aria-valuenow", "440");
+  const initialWorkspace = (await workspace.boundingBox())!;
+  const edge = (await divider.boundingBox())!;
+  const x = edge.x + edge.width / 2;
+  const y = edge.y + edge.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 150, y, { steps: 5 });
+  await page.mouse.up();
+  await expect(divider).toHaveAttribute("aria-valuenow", "590");
+  expect((await workspace.boundingBox())!.width).toBe(initialWorkspace.width - 150);
+  expect((await panel.boundingBox())!.width).toBe(590);
+  await expect(workspace.locator(".cockpit-layout")).toHaveCSS("grid-template-columns", /^\d+(?:\.\d+)?px$/);
+
+  await page.getByRole("button", { name: "All files", exact: true }).click();
+  await divider.press("ArrowRight");
+  await expect(divider).toHaveAttribute("aria-valuenow", "570");
+  await page.setViewportSize({ width: 760, height: 520 });
+  await expect(divider).toHaveAttribute("aria-valuenow", "280");
+  expect((await workspace.boundingBox())!.width).toBeGreaterThanOrEqual(376);
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await expect(divider).toHaveAttribute("aria-valuenow", "570");
+
+  await page.reload();
+  await toggle.click();
+  await expect(divider).toHaveAttribute("aria-valuenow", "570");
+  await divider.dblclick();
+  await expect(divider).toHaveAttribute("aria-valuenow", "440");
+});
+
 test("research retains partial answers and marks inserted text as incomplete", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => { (window as any).__test.research.connected = true; (window as any).__test.research.truncated = true; });
