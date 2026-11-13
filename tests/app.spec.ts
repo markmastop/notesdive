@@ -139,6 +139,15 @@ test.beforeEach(async ({ page }) => {
               return { mime: "application/x-remarkable", data: remarkable.pageData[Number(args.page)] };
             }
           }
+          if (command === "google_search_connected") return false;
+          if (command === "google_search_save_key") return;
+          if (command === "google_search") {
+            (window as any).__test.searchRequest = args;
+            return [
+              { title: "Source page", url: "https://example.com/article", excerpt: "A useful search snippet" },
+              { title: "Invalid link", url: "javascript:alert(1)", excerpt: "" },
+            ];
+          }
           if (command === "research_connected") return research.connected;
           if (command === "research_connect") { research.connected = true; return; }
           if (command === "research_disconnect") { research.connected = false; return; }
@@ -4154,6 +4163,28 @@ test("workspace panels align in height and all screens fit desktop and compact w
   }
 });
 
+
+test("research web search sends only the query and saves a selected result", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "All files", exact: true }).click();
+  await page.getByRole("button", { name: "Welcome", exact: true }).click();
+  await page.getByRole("button", { name: "Toggle research assistant" }).click();
+  const panel = page.getByRole("complementary", { name: "Research assistant" });
+  await panel.getByText("Web search", { exact: true }).click();
+  await panel.getByLabel("Search terms").fill("dutch research & sources");
+  await panel.getByRole("button", { name: "DuckDuckGo ↗" }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__test.openedWebLink)).toBe("https://duckduckgo.com/?q=dutch%20research%20%26%20sources");
+  await expect(panel.getByRole("button", { name: "Search Google here" })).toBeDisabled();
+  await panel.getByLabel("Serper API key").fill("mock-serper-key-not-a-secret");
+  await panel.getByRole("button", { name: "Save Serper key" }).click();
+  await panel.getByRole("button", { name: "Search Google here" }).click();
+  await expect(panel.getByRole("link", { name: "Source page" })).toBeVisible();
+  await expect(panel.getByText("Invalid link")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__test.searchRequest)).toEqual({ query: "dutch research & sources" });
+  await panel.getByRole("button", { name: "Add to note", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__test.files["Welcome.md"]))
+    .toContain("[Source page](<https://example.com/article>)\n\n> Search snippet: A useful search snippet");
+});
 
 test("research reviews free-model answers and appends sources with autosave", async ({ page }) => {
   await page.goto("/");

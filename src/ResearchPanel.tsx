@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, Search, Settings, X } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
+import { ResearchWebSearch } from "./ResearchWebSearch";
 import { desktop } from "./api";
 import { renderMarkdown } from "./markdown";
 import { openWebLink } from "./webLinks";
@@ -104,7 +105,7 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
       <button className="icon-button" aria-label="Close research" onClick={close}><X size={16} /></button>
     </header>
     <div className="research-scroll">
-      <p className="research-hint">Ask, review, then add to your note. No live web search: supply excerpts below or search with Google.</p>
+      <p className="research-hint">Search the web or ask OpenRouter, then add what you want to keep.</p>
       <details><summary>About this conversation</summary><p className="research-hint">Only text you explicitly submit is sent to OpenRouter. Follow-ups include previous questions, answers and context until you start a new conversation. The conversation stays available when you close the panel or switch screens. It is cleared when you start a new conversation or quit NotesDive.</p></details>
       {!desktop && <p role="status">Research is available in the NotesDive desktop app.</p>}
       {checking && <p role="status">Checking connection…</p>}
@@ -115,6 +116,7 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
         <small>Your key is stored in the system keychain. Free model availability and request limits vary.</small>
       </section>}
       <p className="research-target">{noteName ? <>Current note: <strong>{noteName}</strong></> : "Open a Markdown note to use its context or append an answer. You can ask questions from any screen."}</p>
+      <ResearchWebSearch question={question} disabled={disabled} append={append} />
       <section className="research-step"><h3>1. Ask</h3>
         <label>Free model<select aria-label="Free research model" value={model} disabled={busy || loadingModels || !models.length} onChange={(e) => setModel(e.target.value)}>
           {!models.length && <option value="">{loadingModels ? "Loading free models…" : "No models loaded"}</option>}

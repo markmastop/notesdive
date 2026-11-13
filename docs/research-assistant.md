@@ -10,6 +10,12 @@ Enter your own OpenRouter API key under the panel's settings, then choose **Conn
 
 The model selector loads the current OpenRouter catalogue and only offers `:free` text models whose listed pricing fields are all zero. Before every question the backend fetches the catalogue again, rejects models that are no longer verifiably free and sends zero price ceilings for prompt, completion and request, with provider fallbacks disabled. There is no paid model fallback, web search plugin, server tool or `:online` variant. A response is withheld if OpenRouter does not report numeric zero cost or returns a different model. Free model availability and rate limits depend on OpenRouter. If zero cost cannot be confirmed, inspect OpenRouter activity before retrying.
 
+## Search the web
+
+Expand **Web search** and enter search terms or reuse the research question. **Google ↗** and **DuckDuckGo ↗** open the search in your browser without an API key. To show Google results in NotesDive, save your own [Serper](https://serper.dev/) key under **Serper settings**, then choose **Search Google here**. The key is stored separately in the system keychain. Only the search terms go to Serper, and each successful search uses your Serper credits.
+
+Each result shows the source link and search snippet. **Copy result** copies these as Markdown; **Add to note** appends them to the current editable note. Open the link to read the original page. Searches do not feed results into OpenRouter automatically.
+
 ## Ask and collect sources
 
 1. Choose a free model and enter a question.

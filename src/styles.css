@@ -2927,3 +2927,6 @@ button svg {
 .asset-presentation-stage { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .asset-presentation-stage img { width: 100%; height: 100%; object-fit: contain; }
 .asset-presentation-stage canvas { display: block; background: white; }
+
+.research-web-result { overflow-wrap: anywhere; }
+.research-web-result small { display: block; }

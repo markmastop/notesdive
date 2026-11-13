@@ -26,3 +26,10 @@ export function researchMarkdown(content: string, model: string, sources: Resear
   const links = sources.map((s) => `- [${label(s.title)}](<${s.url.replace(/>/g, "%3E")}>)`).join("\n");
   return `${truncated ? "> Partial AI answer: the model reached its output limit.\n\n" : ""}${content.trim()}\n\n${links ? `### Supplied sources\n\n${links}\n\n` : ""}> AI draft · OpenRouter / ${label(model)} · Added ${date.toISOString().slice(0, 10)}. Links and claims have not been independently verified.\n`;
 }
+
+export function searchResultMarkdown(source: ResearchSource): string {
+  // Search results are external text: keep Markdown punctuation literal.
+  const plain = (text: string) => text.replace(/\s+/g, " ").trim().replace(/[\\`*_{}\[\]()#+.!<>|&~=-]/g, "\\$&");
+  const link = `[${plain(source.title)}](<${source.url.replace(/[<>]/g, encodeURIComponent)}>)`;
+  return `${link}${source.excerpt ? `\n\n> Search snippet: ${plain(source.excerpt)}` : ""}\n`;
+}
