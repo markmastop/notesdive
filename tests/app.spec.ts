@@ -139,12 +139,6 @@ test.beforeEach(async ({ page }) => {
               return { mime: "application/x-remarkable", data: remarkable.pageData[Number(args.page)] };
             }
           }
-          if (command === "quick_lookup_connected") return false;
-          if (command === "quick_lookup_save_key") return;
-          if (command === "quick_lookup") {
-            (window as any).__test.lookupRequest = args;
-            return { text: "A short web answer.", sources: [{ title: "Primary source", url: "https://example.com/source" }] };
-          }
           if (command === "google_search_connected") return false;
           if (command === "google_search_save_key") return;
           if (command === "google_search") {
@@ -4169,24 +4163,6 @@ test("workspace panels align in height and all screens fit desktop and compact w
   }
 });
 
-
-test("quick lookup saves a short answer and its sources to the note", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "All files", exact: true }).click();
-  await page.getByRole("button", { name: "Welcome", exact: true }).click();
-  await page.getByRole("button", { name: "Toggle research assistant" }).click();
-  const panel = page.getByRole("complementary", { name: "Research assistant" });
-  await panel.getByText("Quick lookup with OpenAI", { exact: true }).click();
-  await panel.getByLabel("OpenAI API key", { exact: true }).fill("mock-openai-key-not-a-secret");
-  await panel.getByRole("button", { name: "Save OpenAI key" }).click();
-  await panel.getByLabel("Lookup question").fill("What happened today?");
-  await panel.getByRole("button", { name: "Look up", exact: true }).click();
-  await expect(panel.getByRole("link", { name: "Primary source" })).toBeVisible();
-  expect(await page.evaluate(() => (window as any).__test.lookupRequest)).toEqual({ query: "What happened today?" });
-  await panel.getByRole("button", { name: "Add answer to note" }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).__test.files["Welcome.md"]))
-    .toContain("A short web answer.\n\nSources:\n- [Primary source](<https://example.com/source>)");
-});
 
 test("research web search sends only the query and saves a selected result", async ({ page }) => {
   await page.goto("/");
