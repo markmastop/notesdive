@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, Search, Settings, X } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
+import { QuickLookup } from "./QuickLookup";
 import { ResearchWebSearch } from "./ResearchWebSearch";
 import { desktop } from "./api";
 import { renderMarkdown } from "./markdown";
@@ -116,6 +117,7 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
         <small>Your key is stored in the system keychain. Free model availability and request limits vary.</small>
       </section>}
       <p className="research-target">{noteName ? <>Current note: <strong>{noteName}</strong></> : "Open a Markdown note to use its context or append an answer. You can ask questions from any screen."}</p>
+      <QuickLookup disabled={disabled} append={append} />
       <ResearchWebSearch question={question} disabled={disabled} append={append} />
       <section className="research-step"><h3>1. Ask</h3>
         <label>Free model<select aria-label="Free research model" value={model} disabled={busy || loadingModels || !models.length} onChange={(e) => setModel(e.target.value)}>
