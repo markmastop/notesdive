@@ -1431,6 +1431,7 @@ export default function App() {
         )}
       </main>
       <TranscriptionPanel open={transcriptionOpen} close={() => setTranscriptionOpen(false)}
+        openSaved={(folder, path) => { setTranscriptionOpen(false); void openProjectFile(folder, path, undefined, true).catch((error) => session.report(error)); }}
         destination={transcriptDestination} clearDestination={() => setTranscriptDestination(null)} onBusy={setTranscriptionBusy} onSaved={refreshFiles}
         noteName={researchNote && !state.busy && !state.conflict && !state.error ? researchNote.name : null}
         append={(markdown) => {

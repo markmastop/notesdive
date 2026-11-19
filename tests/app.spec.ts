@@ -66,7 +66,7 @@ test.beforeEach(async ({ page }) => {
         { id: "inbox", parent: "", name: "Quick sheets", isFolder: false, modified: null, pinned: false },
       ],
     };
-    const transcription = { configured: true, cancelled: false, paused: false, fail: false, finish: null as null | (() => void), requests: [] as any[], saved: "", recording: "", recordingSaved: false, model: "/local/ggml-small.bin", created: [] as any[], saveFail: false };
+    const transcription = { audio: "/recordings/Team meeting.m4a", speakersAvailable: true, structured: false, updated: [] as any[], progress: { phase: "transcribing", percent: 42 }, configured: true, cancelled: false, paused: false, fail: false, finish: null as null | (() => void), requests: [] as any[], lastFilename: "", saved: "", recording: "", recordingSaved: false, model: "/local/ggml-small.bin", created: [] as any[], saveFail: false };
     const research = { content: "A useful **research answer** with [a source](https://example.com/evidence).", truncated: false, connected: false, requests: [] as any[], fail: false, paused: false, finish: null as null | (() => void) };
     let id = 0;
     const callbacks: Record<number, (event: unknown) => void> = {};
@@ -150,6 +150,8 @@ test.beforeEach(async ({ page }) => {
             ];
           }
           if (command === "transcription_config") return { whisper: "/local/whisper-cli", ffmpeg: "/local/ffmpeg", model: transcription.configured ? transcription.model : "" };
+          if (command === "transcription_capabilities") return { speakers: transcription.speakersAvailable };
+          if (command === "transcription_progress") return transcription.progress;
           if (command === "transcription_models") return ["/local/ggml-small.bin", "/local/ggml-large-v3.bin"];
           if (command === "transcription_select_model") { transcription.model = String(args.model); return { whisper: "/local/whisper-cli", ffmpeg: "/local/ffmpeg", model: transcription.model }; }
           if (command === "transcription_create_note") {
@@ -157,12 +159,18 @@ test.beforeEach(async ({ page }) => {
             transcription.created.push(args);
             const source = disk(String(args.folder));
             const prefix = args.directory ? `${args.directory}/` : "";
-            let path = `${prefix}Team meeting - transcript.md`; let number = 1;
-            while (path in source) path = `${prefix}Team meeting - transcript (${++number}).md`;
+            let path = `${prefix}${args.filename}`; let number = 1;
+            while (path in source) path = `${prefix}${String(args.filename).replace(/\.md$/, "")}-${++number}.md`;
             source[path] = String(args.markdown);
             return { path, content: args.markdown, revision: args.markdown };
           }
-          if (command === "transcription_choose") { if (args.kind === "model") transcription.configured = true; return args.kind === "audio" ? "/recordings/Team meeting.m4a" : "/local/ggml-small.bin"; }
+          if (command === "transcription_update_note") {
+            const source = disk(String(args.folder)); const path = String(args.path);
+            if (source[path] !== args.revision) throw "CONFLICT: This note changed while saving.";
+            transcription.updated.push(args); source[path] = String(args.markdown);
+            return { path, content: args.markdown, revision: args.markdown };
+          }
+          if (command === "transcription_choose") { if (args.kind === "model") transcription.configured = true; return args.kind === "audio" ? transcription.audio : "/local/ggml-small.bin"; }
           if (command === "transcription_recording") { transcription.recording = String(args.data); return "/temp/microphone.webm"; }
           if (command === "transcription_save_recording") { transcription.recordingSaved = true; return "/saved/recording.webm"; }
           if (command === "transcription_start") {
@@ -170,10 +178,13 @@ test.beforeEach(async ({ page }) => {
             if (transcription.paused) await new Promise<void>((resolve) => { transcription.finish = resolve; });
             if (transcription.cancelled) throw "Transcription cancelled.";
             if (transcription.fail) throw "whisper.cpp failed: invalid model";
-            return "Dit is een lokaal transcript.";
+            return { text: "Dit is een lokaal transcript.", speakerCount: transcription.structured ? 2 : 0, warnings: transcription.structured ? ["Speaker labels are estimates."] : [], segments: transcription.structured ? [
+              { startMs: 3000, endMs: 6000, text: "Dit is een lokaal transcript.", speaker: 1, overlap: false },
+              { startMs: 6200, endMs: 9000, text: "De planning is duidelijk.", speaker: 2, overlap: false },
+            ] : [] };
           }
           if (command === "transcription_cancel") { transcription.cancelled = true; transcription.finish?.(); return; }
-          if (command === "transcription_save") { transcription.saved = String(args.markdown); return "/saved/transcript.md"; }
+          if (command === "transcription_save") { transcription.saved = String(args.markdown); transcription.lastFilename = String(args.filename); return `/saved/${args.filename}`; }
           if (command === "research_connected") return research.connected;
           if (command === "research_connect") { research.connected = true; return; }
           if (command === "research_disconnect") { research.connected = false; return; }
@@ -4547,6 +4558,7 @@ test("project audio action writes the selected subfolder and retains text when s
   const panel = page.getByRole("dialog", { name: "Local transcription" });
   await expect(panel.locator(".transcription-destination")).toContainText("Fieldnotes/Ideas");
   await panel.getByRole("combobox", { name: "Whisper model" }).selectOption("/local/ggml-large-v3.bin");
+  await page.evaluate(() => { (window as any).__test.transcription.audio = "/recordings/2026_11_18 15∶00∶07.m4a"; });
   await panel.getByRole("button", { name: "Choose recording", exact: true }).click();
   await page.evaluate(() => { (window as any).__test.transcription.paused = true; });
   await panel.getByRole("button", { name: "Transcribe into folder", exact: true }).click();
@@ -4555,26 +4567,78 @@ test("project audio action writes the selected subfolder and retains text when s
   await expect(action).toBeDisabled();
   await page.evaluate(() => { const state = (window as any).__test.transcription; state.paused = false; state.finish(); });
   await page.getByRole("button", { name: "Local transcription", exact: true }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).__test.files["Ideas/Team meeting - transcript.md"]))
+  await expect.poll(() => page.evaluate(() => (window as any).__test.files["Ideas/transcribt-20261118-1500.md"]))
     .toContain("Dit is een lokaal transcript.");
   expect(await page.evaluate(() => (window as any).__test.transcription.model)).toBe("/local/ggml-large-v3.bin");
-  await panel.locator("textarea").fill("An edited copy.");
-  await panel.getByRole("button", { name: "Save another copy in selected folder" }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).__test.files["Ideas/Team meeting - transcript (2).md"]))
-    .toContain("An edited copy.");
-  expect(await page.evaluate(() => (window as any).__test.files["Ideas/Team meeting - transcript.md"]))
-    .toContain("Dit is een lokaal transcript.");
+  await expect(panel.getByRole("status", { name: "Saved transcript" })).toContainText("Transcript saved automatically");
+  await expect(panel.getByRole("button", { name: "Open saved transcript" })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("transcript-saved-confirmation.png") });
+  await panel.locator("textarea").fill("Reviewed text.");
+  await expect(panel.getByRole("status", { name: "Saved transcript" })).toContainText("Changes have not been saved yet");
+  await panel.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__test.files["Ideas/transcribt-20261118-1500.md"]))
+    .toContain("Reviewed text.");
+  expect(await page.evaluate(() => (window as any).__test.transcription.created.length)).toBe(1);
+  await panel.getByRole("button", { name: "Open saved transcript" }).click();
+  await expect(panel).not.toBeVisible();
+  await expect(page.locator(".ProseMirror")).toContainText("Reviewed text.");
+  await page.getByRole("button", { name: "Local transcription", exact: true }).click();
+  await expect(panel.getByRole("status", { name: "Saved transcript" })).toContainText("transcribt-20261118-1500.md");
   await page.evaluate(() => { (window as any).__test.transcription.saveFail = true; });
-  await panel.getByRole("button", { name: "Transcribe into folder", exact: true }).click();
+  await panel.getByRole("button", { name: "Transcribe again into folder", exact: true }).click();
   await expect(panel.getByRole("alert")).toContainText("destination folder is unavailable");
   await expect(panel.locator("textarea")).toHaveValue("Dit is een lokaal transcript.");
   await page.evaluate(() => { (window as any).__test.transcription.saveFail = false; });
   await panel.getByRole("button", { name: "Save transcript in selected folder" }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).__test.files["Ideas/Team meeting - transcript (3).md"]))
+  await expect.poll(() => page.evaluate(() => (window as any).__test.files["Ideas/transcribt-20261118-1500-2.md"]))
     .toContain("Dit is een lokaal transcript.");
   await panel.getByRole("button", { name: "Save manually instead" }).click();
   await expect(panel.locator(".transcription-destination")).toHaveCount(0);
   await panel.getByRole("button", { name: "Replace transcript" }).click();
   await expect(panel.getByRole("button", { name: "Replace transcript" })).toBeEnabled();
-  expect(await page.evaluate(() => (window as any).__test.transcription.created.length)).toBe(3);
+  expect(await page.evaluate(() => (window as any).__test.transcription.created.length)).toBe(2);
+});
+
+
+test("transcription reports phase percentages and formats timestamps and editable speaker names", async ({ page }, testInfo) => {
+  await page.goto("/");
+  await page.evaluate(() => { const state = (window as any).__test.transcription; state.structured = true; state.paused = true; state.audio = "/recordings/2026_11_18 15∶00∶07.mp3"; });
+  await page.getByRole("button", { name: "Local transcription", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Local transcription" });
+  await expect(panel.getByRole("checkbox", { name: "Timestamps", exact: true })).toBeChecked();
+  await expect(panel.getByRole("checkbox", { name: "Speaker labels", exact: true })).toBeChecked();
+  await panel.getByLabel("Number of speakers").fill("2");
+  await panel.getByRole("button", { name: "Choose recording", exact: true }).click();
+  await panel.getByRole("button", { name: "Transcribe locally", exact: true }).click();
+  await expect(panel.getByRole("progressbar", { name: "Current transcription step" })).toHaveAttribute("value", "42");
+  await expect(panel.locator(".transcription-progress")).toContainText("Transcribing · 42%");
+  await page.evaluate(() => { (window as any).__test.transcription.progress = { phase: "speakers", percent: 18 }; });
+  await expect(panel.locator(".transcription-progress")).toContainText("Recognizing speakers · 18%");
+  await page.evaluate(() => { const state = (window as any).__test.transcription; state.paused = false; state.finish(); });
+  await expect(panel.locator("textarea")).toHaveValue(/\[00:00:03–00:00:06\] \*\*Speaker 1:\*\*/);
+  await panel.getByLabel("Name for speaker 1").fill("Mark");
+  await expect(panel.locator("textarea")).toHaveValue(/Mark \(Speaker 1\)/);
+  const edited = (await panel.locator("textarea").inputValue()).replace("lokaal", "gecontroleerd");
+  await panel.locator("textarea").fill(edited);
+  await panel.getByLabel("Name for speaker 2").fill("Alex");
+  await expect(panel.locator("textarea")).toHaveValue(/gecontroleerd/);
+  await expect(panel.locator("textarea")).toHaveValue(/Alex \(Speaker 2\)/);
+  await panel.getByRole("button", { name: "Save as Markdown", exact: true }).click();
+  await expect(panel.getByRole("status", { name: "Saved transcript" })).toContainText("transcribt-20261118-1500.md");
+  const request = await page.evaluate(() => (window as any).__test.transcription.requests[0]);
+  expect(request.options).toEqual({ timestamps: true, speakers: true, speakerCount: 2 });
+  await page.screenshot({ path: testInfo.outputPath("timestamped-speaker-transcript.png") });
+});
+
+test("timestamps remain available when optional speaker analysis is not installed", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { (window as any).__test.transcription.speakersAvailable = false; });
+  await page.getByRole("button", { name: "Local transcription", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Local transcription" });
+  await expect(panel.getByRole("checkbox", { name: "Speaker labels", exact: true })).toBeDisabled();
+  await expect(panel.getByRole("checkbox", { name: "Timestamps", exact: true })).toBeChecked();
+  await panel.getByRole("button", { name: "Choose recording", exact: true }).click();
+  await panel.getByRole("button", { name: "Transcribe locally", exact: true }).click();
+  await expect(panel.locator("textarea")).toHaveValue("Dit is een lokaal transcript.");
+  expect(await page.evaluate(() => (window as any).__test.transcription.requests[0].options.speakers)).toBe(false);
 });

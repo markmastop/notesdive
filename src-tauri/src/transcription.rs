@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{fs, io::Write, path::{Path, PathBuf}, process::{Child, Command, Stdio}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}, time::{Duration, Instant}};
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
+use crate::transcription_segments::{Options, Transcript, Turn};
 
 type Result<T> = std::result::Result<T, String>;
 #[derive(Default, Clone, Serialize, Deserialize)]
@@ -10,8 +11,59 @@ pub struct Config { whisper: String, ffmpeg: String, model: String }
 #[derive(Default)]
 pub struct TranscriptionState { job: Mutex<Option<Arc<Job>>>, recording: Mutex<Option<tempfile::NamedTempFile>> }
 #[derive(Default)]
-struct Job { cancel: AtomicBool, child: Mutex<Option<Child>> }
+struct Job { cancel: AtomicBool, child: Mutex<Option<Child>>, progress: Mutex<Progress> }
+#[derive(Clone, Default, Serialize)]
+pub struct Progress { phase: String, percent: Option<u8> }
+#[derive(Clone)]
+struct SpeakerRuntime { python: PathBuf, segmentation: PathBuf, embedding: PathBuf }
+impl SpeakerRuntime {
+    fn in_folder(root: &Path) -> Option<Self> {
+        let runtime = Self {
+            python: root.join(if cfg!(windows) { "diarization-venv/Scripts/python.exe" } else { "diarization-venv/bin/python" }),
+            segmentation: root.join("diarization-models/segmentation.onnx"),
+            embedding: root.join("diarization-models/embedding.onnx"),
+        };
+        [runtime.python.as_path(), runtime.segmentation.as_path(), runtime.embedding.as_path()].iter().all(|path| path.is_file()).then_some(runtime)
+    }
+}
+#[derive(Serialize)]
+pub struct Capabilities { speakers: bool }
+#[tauri::command]
+pub fn transcription_capabilities(app: tauri::AppHandle) -> Result<Capabilities> {
+    let path = config_path(&app)?;
+    Ok(Capabilities { speakers: SpeakerRuntime::in_folder(path.parent().ok_or("Invalid settings folder")?).is_some() })
+}
+#[tauri::command]
+pub fn transcription_progress(state: tauri::State<'_, TranscriptionState>) -> Result<Progress> {
+    let slot = state.job.lock().map_err(|e| e.to_string())?;
+    match slot.as_ref() {
+        Some(job) => Ok(job.progress.lock().map_err(|e| e.to_string())?.clone()),
+        None => Ok(Progress { phase: "idle".into(), percent: None }),
+    }
+}
+fn progress_number(line: &str) -> Option<u8> {
+    let value = if let Some(value) = line.strip_prefix("NOTESDIVE_PROGRESS=") { value.trim() }
+        else if line.contains("whisper_print_progress_callback") { line.split("progress =").nth(1)?.split('%').next()?.trim() }
+        else { return None; };
+    value.parse::<u8>().ok().filter(|&value| value <= 100)
+}
+fn read_progress(reader: &mut fs::File, pending: &mut Vec<u8>, job: &Job) {
+    use std::io::Read;
+    if reader.read_to_end(pending).is_err() { return; }
+    if let Some(end) = pending.iter().rposition(|&byte| byte == b'\n') {
+        for line in String::from_utf8_lossy(&pending[..end]).lines() {
+            if let Some(value) = progress_number(line) {
+                if let Ok(mut progress) = job.progress.lock() { progress.percent = Some(progress.percent.unwrap_or(0).max(value.min(99))); }
+            }
+        }
+        pending.drain(..=end);
+    }
+    if pending.len() > 16384 { pending.clear(); }
+}
 impl Job {
+    fn phase(&self, phase: &str, percent: Option<u8>) {
+        if let Ok(mut value) = self.progress.lock() { *value = Progress { phase: phase.into(), percent }; }
+    }
     fn stop(&self) {
         self.cancel.store(true, Ordering::Relaxed);
         if let Ok(mut child) = self.child.lock() {
@@ -118,8 +170,11 @@ fn run(command: &mut Command, job: &Job, label: &str, dir: &Path) -> Result<()> 
         *slot = Some(command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(log).spawn()
             .map_err(|e| format!("Could not start {label}: {e}. Check your transcription setup."))?);
     }
+    let mut progress_reader = fs::File::open(&log_path).map_err(|e| e.to_string())?;
+    let mut pending = Vec::new();
     let started = Instant::now();
     let status = loop {
+        read_progress(&mut progress_reader, &mut pending, job);
         {
             let mut slot = job.child.lock().map_err(|e| e.to_string())?;
             let child = slot.as_mut().ok_or("Transcription process disappeared.")?;
@@ -135,6 +190,7 @@ fn run(command: &mut Command, job: &Job, label: &str, dir: &Path) -> Result<()> 
         }
         std::thread::sleep(Duration::from_millis(100));
     };
+    read_progress(&mut progress_reader, &mut pending, job);
     if !status.success() {
         use std::io::{Read, Seek, SeekFrom};
         let mut log = fs::File::open(log_path).map_err(|e| e.to_string())?;
@@ -145,7 +201,14 @@ fn run(command: &mut Command, job: &Job, label: &str, dir: &Path) -> Result<()> 
     }
     Ok(())
 }
+#[cfg(test)]
 fn transcribe(config: &Config, audio: &Path, language: &str, job: &Job) -> Result<String> {
+    transcribe_detailed(config, audio, language, &Options::default(), None, job).map(|result| result.text)
+}
+fn transcribe_detailed(config: &Config, audio: &Path, language: &str, options: &Options, runtime: Option<&SpeakerRuntime>, job: &Job) -> Result<Transcript> {
+    if options.speaker_count.is_some_and(|count| count == 0 || count > 20) { return Err("Choose between 1 and 20 speakers, or automatic detection.".into()); }
+    if options.speakers && runtime.is_none() { return Err("Local speaker analysis is not installed. Turn off speaker labels or install the optional runtime and models.".into()); }
+    job.phase("preparing_audio", None);
     if !["auto", "nl", "en", "de", "fr", "es", "it", "pt"].contains(&language) { return Err("Unsupported transcription language.".into()); }
     for (label, path) in [("whisper-cli", &config.whisper), ("FFmpeg", &config.ffmpeg), ("GGML model", &config.model)] {
         if !Path::new(path).is_absolute() || !Path::new(path).is_file() { return Err(format!("Choose a valid {label} file in transcription setup.")); }
@@ -156,22 +219,52 @@ fn transcribe(config: &Config, audio: &Path, language: &str, job: &Job) -> Resul
     let wav = temp.path().join("audio.wav");
     run(Command::new(&config.ffmpeg).args(["-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file,pipe", "-i"]).arg(&audio)
         .args(["-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"]).arg(&wav), job, "Audio conversion", temp.path())?;
+    let mut turns: Vec<Turn> = vec![];
+    if options.speakers {
+        job.phase("speakers", None);
+        let runtime = runtime.ok_or("Speaker runtime unavailable")?;
+        let script = temp.path().join("diarize.py");
+        fs::write(&script, include_str!("diarize.py")).map_err(|e| e.to_string())?;
+        let speaker_output = temp.path().join("speakers.json");
+        run(Command::new(&runtime.python).arg(&script).arg("--audio").arg(&wav)
+            .arg("--segmentation").arg(&runtime.segmentation).arg("--embedding").arg(&runtime.embedding)
+            .arg("--speakers").arg(options.speaker_count.unwrap_or(0).to_string()).arg("--output").arg(&speaker_output), job, "Local speaker analysis", temp.path())?;
+        turns = serde_json::from_slice(&fs::read(speaker_output).map_err(|e| e.to_string())?).map_err(|e| format!("Invalid speaker analysis: {e}"))?;
+        if turns.iter().any(|turn| turn.end_ms <= turn.start_ms || turn.speaker == 0) { return Err("Speaker analysis returned invalid segments.".into()); }
+    }
+    job.phase("transcribing", None);
     let output = temp.path().join("transcript");
     let mut command = Command::new(&config.whisper);
-    command.arg("-m").arg(&config.model).arg("-f").arg(&wav).args(["-l", language, "-mc", "0", "-sns"]);
+    command.arg("-m").arg(&config.model).arg("-f").arg(&wav).args(["-l", language, "-mc", "0", "-sns", "-pp"]);
     // Reset context between windows and exclude silence when a local VAD model is available.
     // This prevents a bad segment from seeding repetition throughout a long recording.
     let vad = Path::new(&config.model).parent().unwrap_or(Path::new("")).join("ggml-silero-v6.2.0.bin");
     if vad.is_file() { command.arg("--vad").arg("--vad-model").arg(vad).args(["--vad-max-speech-duration-s", "30"]); }
+    if options.speakers { command.arg("-ojf"); } else if options.timestamps { command.arg("-oj"); }
     command.args(["-otxt", "-of"]).arg(&output);
     run(&mut command, job, "whisper.cpp", temp.path())?;
     if job.cancel.load(Ordering::Relaxed) { return Err("Transcription cancelled.".into()); }
     let text = fs::read_to_string(output.with_extension("txt")).map_err(|e| format!("Could not read transcript: {e}"))?;
     if text.trim().is_empty() { return Err("No speech was found. Check the recording and selected language/model.".into()); }
-    Ok(text.trim().to_owned())
+    job.phase("formatting", None);
+    let segments = if options.timestamps || options.speakers {
+        let json = fs::read_to_string(output.with_extension("json")).map_err(|e| format!("Could not read timed transcript: {e}"))?;
+        crate::transcription_segments::parse(&json, &turns, options.speakers)?
+    } else { vec![] };
+    let mut warnings = vec![];
+    if options.speakers {
+        warnings.push("Speaker labels are estimates for this recording. Review them against the audio; names are entered manually.".into());
+        if segments.iter().any(|segment| segment.overlap) { warnings.push("Some segments contain mixed or overlapping speakers and are left unassigned.".into()); }
+        if turns.is_empty() { warnings.push("No reliable speakers were detected.".into()); }
+    }
+    let speaker_count = turns.iter().map(|turn| turn.speaker).collect::<std::collections::BTreeSet<_>>().len();
+    job.phase("complete", Some(100));
+    Ok(Transcript { text: text.trim().to_owned(), segments, speaker_count, warnings })
 }
 #[tauri::command]
-pub async fn transcription_start(app: tauri::AppHandle, state: tauri::State<'_, TranscriptionState>, audio: String, language: String) -> Result<String> {
+pub async fn transcription_start(app: tauri::AppHandle, state: tauri::State<'_, TranscriptionState>, audio: String, language: String, options: Option<Options>) -> Result<Transcript> {
+    let path = config_path(&app)?;
+    let runtime = SpeakerRuntime::in_folder(path.parent().ok_or("Invalid settings folder")?);
     let config = transcription_config(app)?;
     let cancel = Arc::new(Job::default());
     {
@@ -179,7 +272,7 @@ pub async fn transcription_start(app: tauri::AppHandle, state: tauri::State<'_, 
         if job.is_some() { return Err("A transcription is already running.".into()); }
         *job = Some(cancel.clone());
     }
-    let result = tauri::async_runtime::spawn_blocking(move || transcribe(&config, Path::new(&audio), &language, &cancel)).await.map_err(|e| e.to_string());
+    let result = tauri::async_runtime::spawn_blocking(move || transcribe_detailed(&config, Path::new(&audio), &language, &options.unwrap_or_default(), runtime.as_ref(), &cancel)).await.map_err(|e| e.to_string());
     *state.job.lock().map_err(|e| e.to_string())? = None;
     result?
 }
@@ -198,9 +291,9 @@ fn save_destination(mut path: PathBuf, extension: &str) -> Result<PathBuf> {
     Ok(path)
 }
 #[tauri::command]
-pub async fn transcription_save(app: tauri::AppHandle, markdown: String) -> Result<Option<String>> {
+pub async fn transcription_save(app: tauri::AppHandle, markdown: String, filename: String) -> Result<Option<String>> {
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(file) = app.dialog().file().set_title("Save transcript as Markdown").set_file_name("transcript.md").add_filter("Markdown", &["md"]).blocking_save_file() else { return Ok(None); };
+        let Some(file) = app.dialog().file().set_title("Save transcript as Markdown").set_file_name(&filename).add_filter("Markdown", &["md"]).blocking_save_file() else { return Ok(None); };
         let path = save_destination(file.into_path().map_err(|e| e.to_string())?, "md")?;
         let mut temp = tempfile::NamedTempFile::new_in(path.parent().ok_or("Invalid destination")?).map_err(|e| e.to_string())?;
         temp.write_all(markdown.as_bytes()).map_err(|e| e.to_string())?;
@@ -221,14 +314,29 @@ mod tests {
         let config: Config = serde_json::from_slice(&fs::read(config_path).unwrap()).unwrap();
         let audio = std::env::var("NOTESDIVE_TRANSCRIPTION_AUDIO").expect("Set NOTESDIVE_TRANSCRIPTION_AUDIO");
         let output = std::env::var("NOTESDIVE_TRANSCRIPTION_OUTPUT").expect("Set NOTESDIVE_TRANSCRIPTION_OUTPUT");
+        let language = std::env::var("NOTESDIVE_TRANSCRIPTION_LANGUAGE").unwrap_or_else(|_| "nl".into());
         let started = Instant::now();
-        let text = transcribe(&config, Path::new(&audio), "nl", &Job::default()).unwrap();
+        let text = if let Ok(details) = std::env::var("NOTESDIVE_TRANSCRIPTION_DETAILS") {
+            let root = std::env::var("NOTESDIVE_DIARIZATION_ROOT").ok().map(PathBuf::from);
+            let runtime = root.as_ref().and_then(|root| SpeakerRuntime::in_folder(root));
+            let count = std::env::var("NOTESDIVE_SPEAKER_COUNT").ok().map(|value| value.parse::<u32>().unwrap());
+            let options = Options { timestamps: true, speakers: runtime.is_some(), speaker_count: count };
+            let result = transcribe_detailed(&config, Path::new(&audio), &language, &options, runtime.as_ref(), &Job::default()).unwrap();
+            fs::write(details, serde_json::to_vec_pretty(&result).unwrap()).unwrap(); result.text
+        } else { transcribe(&config, Path::new(&audio), &language, &Job::default()).unwrap() };
         assert!(!text.trim().is_empty());
         if let Ok(expected) = std::env::var("NOTESDIVE_TRANSCRIPTION_EXPECT") {
             assert!(text.to_lowercase().contains(&expected.to_lowercase()), "Expected phrase missing from transcript");
         }
         fs::write(output, &text).unwrap();
         println!("Local transcription succeeded: {} words, {:.1}s", text.split_whitespace().count(), started.elapsed().as_secs_f64());
+    }
+    #[test]
+    fn progress_uses_engine_reports_only() {
+        assert_eq!(progress_number("whisper_print_progress_callback: progress =  35%"), Some(35));
+        assert_eq!(progress_number("NOTESDIVE_PROGRESS=81"), Some(81));
+        assert_eq!(progress_number("progress = 99%"), None);
+        assert_eq!(progress_number("NOTESDIVE_PROGRESS=200"), None);
     }
     #[test]
     fn rejects_missing_setup_and_invalid_language() {
@@ -284,14 +392,23 @@ mod tests {
 }
 
 fn create_transcript(root: &Path, directory: &str, source: &str, markdown: &str) -> Result<crate::files::Note> {
-    let name = source.rsplit(['/', '\\']).next().unwrap_or("Recording");
-    let stem = name.rsplit_once('.').map(|(stem, _)| stem).unwrap_or(name);
-    let safe: String = stem.chars().take(120).map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c }).collect();
-    let safe = safe.trim_matches([' ', '.']);
-    let safe = if safe.is_empty() { "Recording" } else { safe };
+    let base = source.strip_suffix(".md").ok_or("Choose a Markdown transcript filename.")?;
+    let stamp = base.strip_prefix("transcribt-").ok_or("Use a transcribt-YYYYMMDD-HHMM.md filename.")?;
+    let (date, time) = stamp.split_once('-').ok_or("Invalid transcript filename.")?;
+    if date.len() != 8 || time.len() != 4 || !date.bytes().chain(time.bytes()).all(|value| value.is_ascii_digit()) {
+        return Err("Use a transcribt-YYYYMMDD-HHMM.md filename.".into());
+    }
+    let year: u32 = date[..4].parse().map_err(|_| "Invalid year")?;
+    let month: u32 = date[4..6].parse().map_err(|_| "Invalid month")?;
+    let day: u32 = date[6..].parse().map_err(|_| "Invalid day")?;
+    let hour: u32 = time[..2].parse().map_err(|_| "Invalid hour")?;
+    let minute: u32 = time[2..].parse().map_err(|_| "Invalid minute")?;
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month { 2 => if leap { 29 } else { 28 }, 4 | 6 | 9 | 11 => 30, 1 | 3 | 5 | 7 | 8 | 10 | 12 => 31, _ => 0 };
+    if year == 0 || day == 0 || day > days || hour > 23 || minute > 59 { return Err("Invalid date or time in transcript filename.".into()); }
     for number in 1..=1000 {
-        let suffix = if number == 1 { String::new() } else { format!(" ({number})") };
-        let filename = format!("{safe} - transcript{suffix}.md");
+        let suffix = if number == 1 { String::new() } else { format!("-{number}") };
+        let filename = format!("{base}{suffix}.md");
         let relative = if directory.is_empty() { filename } else { format!("{directory}/{filename}") };
         match crate::files::create(root, &relative, markdown) {
             Ok(note) => return Ok(note),
@@ -302,10 +419,10 @@ fn create_transcript(root: &Path, directory: &str, source: &str, markdown: &str)
     Err("Too many transcripts with this name. Rename the recording or choose another folder.".into())
 }
 #[tauri::command]
-pub async fn transcription_create_note(app: tauri::AppHandle, folder: String, directory: String, source: String, markdown: String) -> Result<crate::files::Note> {
+pub async fn transcription_create_note(app: tauri::AppHandle, folder: String, directory: String, filename: String, markdown: String) -> Result<crate::files::Note> {
     tauri::async_runtime::spawn_blocking(move || {
         let root = super::known_root(&app, &folder)?;
-        create_transcript(&root, &directory, &source, &markdown)
+        create_transcript(&root, &directory, &filename, &markdown)
     }).await.map_err(|e| e.to_string())?
 }
 #[tauri::command]
@@ -344,12 +461,21 @@ mod destination_tests {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().canonicalize().unwrap();
         fs::create_dir(root.join("Meetings")).unwrap();
-        let first = create_transcript(&root, "Meetings", "/audio/Team: review.mp3", "# First").unwrap();
-        assert_eq!(first.path, "Meetings/Team_ review - transcript.md");
-        let second = create_transcript(&root, "Meetings", "/audio/Team: review.mp3", "# Second").unwrap();
-        assert_eq!(second.path, "Meetings/Team_ review - transcript (2).md");
+        let first = create_transcript(&root, "Meetings", "transcribt-20261118-1500.md", "# First").unwrap();
+        assert_eq!(first.path, "Meetings/transcribt-20261118-1500.md");
+        let second = create_transcript(&root, "Meetings", "transcribt-20261118-1500.md", "# Second").unwrap();
+        assert_eq!(second.path, "Meetings/transcribt-20261118-1500-2.md");
         assert_eq!(fs::read_to_string(root.join(first.path)).unwrap(), "# First");
-        assert!(create_transcript(&root, "../escape", "audio.mp3", "text").is_err());
-        assert!(create_transcript(&root, "missing", "audio.mp3", "text").is_err());
+        assert!(create_transcript(&root, "Meetings", "transcribt-20260231-1500.md", "text").is_err());
+        assert!(create_transcript(&root, "../escape", "transcribt-20261118-1500.md", "text").is_err());
+        assert!(create_transcript(&root, "missing", "transcribt-20261118-1500.md", "text").is_err());
     }
+}
+
+#[tauri::command]
+pub async fn transcription_update_note(app: tauri::AppHandle, folder: String, path: String, markdown: String, revision: String) -> Result<crate::files::Note> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = super::known_root(&app, &folder)?;
+        crate::files::save(&root, &path, &markdown, &revision)
+    }).await.map_err(|e| e.to_string())?
 }

@@ -31,3 +31,10 @@ Marp presentations use @marp-team/marp-core 5.0.2 and Marpit (MIT),
 Copyright Marp team, with PostCSS, its parsing helpers and supporting
 Markdown libraries. Their license texts and attributions are bundled
 in marp-LICENSE.txt.
+
+Optional local speaker analysis uses a separately installed sherpa-onnx runtime
+(Apache-2.0), SoundFile (BSD-3-Clause), pyannote segmentation and WeSpeaker
+embedding weights. These libraries and weights are not shipped in the NotesDive
+app bundle; they retain their upstream licenses. NotesDive's Python bridge is
+covered by the root MIT license. See docs/local-transcription.md for model
+sources and setup. Original license files should remain with installed models.
