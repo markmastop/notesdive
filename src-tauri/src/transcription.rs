@@ -207,6 +207,23 @@ pub async fn transcription_save(app: tauri::AppHandle, markdown: String) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Explicit opt-in integration check: uses real local tools and a model, never cloud APIs.
+    #[test]
+    #[ignore = "Requires local whisper.cpp, FFmpeg, a GGML model and an explicit audio fixture"]
+    fn local_recording_smoke() {
+        let config_path = std::env::var("NOTESDIVE_TRANSCRIPTION_CONFIG").expect("Set NOTESDIVE_TRANSCRIPTION_CONFIG");
+        let config: Config = serde_json::from_slice(&fs::read(config_path).unwrap()).unwrap();
+        let audio = std::env::var("NOTESDIVE_TRANSCRIPTION_AUDIO").expect("Set NOTESDIVE_TRANSCRIPTION_AUDIO");
+        let output = std::env::var("NOTESDIVE_TRANSCRIPTION_OUTPUT").expect("Set NOTESDIVE_TRANSCRIPTION_OUTPUT");
+        let started = Instant::now();
+        let text = transcribe(&config, Path::new(&audio), "nl", &Job::default()).unwrap();
+        assert!(!text.trim().is_empty());
+        if let Ok(expected) = std::env::var("NOTESDIVE_TRANSCRIPTION_EXPECT") {
+            assert!(text.to_lowercase().contains(&expected.to_lowercase()), "Expected phrase missing from transcript");
+        }
+        fs::write(output, &text).unwrap();
+        println!("Local transcription succeeded: {} words, {:.1}s", text.split_whitespace().count(), started.elapsed().as_secs_f64());
+    }
     #[test]
     fn rejects_missing_setup_and_invalid_language() {
         assert!(transcribe(&Config::default(), Path::new("missing"), "nl", &Job::default()).unwrap_err().contains("whisper-cli"));

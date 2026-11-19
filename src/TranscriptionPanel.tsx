@@ -136,7 +136,7 @@ export function TranscriptionPanel({ open, close, noteName, append }: {
       <button className="quiet-button" aria-expanded={setup} onClick={() => setSetup(!setup)}>Transcription setup{ready ? " · configured" : " · required"}</button>
       {setup && <div className="transcription-setup">
         <p>Install whisper.cpp and FFmpeg once, then select a local GGML model. For Dutch, choose a multilingual model such as ggml-small.bin (not an .en model).</p>
-        <p>On macOS with Homebrew: <code>brew install whisper-cpp ffmpeg</code></p>
+        <p>On macOS with Homebrew: <code>brew install whisper.cpp ffmpeg</code></p>
         <button className="text-button" onClick={() => void invoke("open_web_link", { url: "https://github.com/ggml-org/whisper.cpp#quick-start" }).catch((e) => setError(String(e)))}>Model download and setup instructions ↗</button>
         {([['whisper', 'whisper-cli'], ['ffmpeg', 'FFmpeg'], ['model', 'GGML model']] as const).map(([kind, label]) => <div className="transcription-path" key={kind}><span><strong>{label}</strong><small title={config[kind]}>{config[kind] || "Not selected"}</small></span><button className="quiet-button" onClick={() => void choose(kind)}>Choose {label}</button></div>)}
       </div>}

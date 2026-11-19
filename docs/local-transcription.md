@@ -1,6 +1,6 @@
-# Local transcription (unreleased)
+# Local transcription
 
-Development source includes local transcription; this feature is not yet in a published installer.
+Available in the local macOS Apple Silicon build of NotesDive 0.19.0. Check GitHub Releases for publicly published installers.
 
 Open **Local transcription** using the microphone icon in the navigation rail, or from Settings. Import a recording or record your microphone, choose a language, then select **Transcribe locally**. Dutch is the default. You can review and edit the result, save it as a Markdown file, or add it to the editable Markdown note currently open in the workspace. The destination note is named on the button.
 
@@ -11,7 +11,7 @@ NotesDive uses a separately installed [whisper.cpp CLI](https://github.com/ggml-
 On macOS with Homebrew:
 
 ```sh
-brew install whisper-cpp ffmpeg
+brew install whisper.cpp ffmpeg
 ```
 
 Download a GGML model using the [upstream instructions](https://github.com/ggml-org/whisper.cpp#quick-start). For Dutch and other languages, use a multilingual model such as `ggml-small.bin`; `.en` models are English-only. Larger models require more memory, disk space and processing time.
@@ -36,4 +36,4 @@ Speech recognition can mishear names, dates and technical vocabulary. Review the
 
 ## Validation
 
-Unit tests cover Markdown generation, setup validation, subprocess success/failure, cancellation, filenames containing spaces and shell metacharacters, and output preservation. Browser integration tests use mocked native dialogs, transcription processes and microphone capture in Chromium and WebKit. Those tests do not establish recognition accuracy or real macOS microphone permission behavior; validate both with a local whisper.cpp installation and model in the packaged app before release.
+Unit tests cover Markdown generation, setup validation, subprocess success/failure, cancellation, filenames containing spaces and shell metacharacters, and output preservation. Browser integration tests use mocked native dialogs, transcription processes and microphone capture in Chromium and WebKit. The 0.19.0 local build was also tested with real whisper.cpp inference on a known Dutch reference and an entire 69-minute MP3, and with import, transcription and Markdown export in the installed app. See the [validation report](testing/local-transcription-2026-11-19.md). Real microphone capture and the macOS permission prompt were not exercised in that run; recognition accuracy still needs review against the audio.
