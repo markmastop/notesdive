@@ -1,6 +1,7 @@
 mod transcription;
 mod transcription_segments;
 mod document_actions;
+mod cloud_files;
 mod files;
 mod finder;
 mod pdf_export;
@@ -16,7 +17,7 @@ mod remarkable;
 use files::{Asset, Listing, Note, Result};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf, sync::Mutex};
+use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
@@ -118,9 +119,20 @@ fn in_workspace<T>(state: &AppState, folder: &str, action: impl FnOnce(&std::pat
     if ws.root.to_string_lossy() != folder { return Err("The active notes folder changed. Try again.".into()); }
     action(&ws.root)
 }
+
+// An unavailable file provider can leave a blocking read pending in the kernel.
+// Bound the wait for the caller and never hold the workspace lock over such I/O.
+async fn open_file<T: Send + 'static>(read: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tokio::time::timeout(Duration::from_secs(8), tauri::async_runtime::spawn_blocking(read))
+        .await
+        .map_err(|_| "The file took too long to open. If it is stored in the cloud, download it in Finder and try again.")?
+        .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
-async fn list_notes(app: tauri::AppHandle, folder: String, query: String) -> Result<Listing> {
-    tauri::async_runtime::spawn_blocking(move || in_workspace(&app.state::<AppState>(), &folder, |root| files::list(root, &query)))
+async fn list_notes(state: State<'_, AppState>, folder: String, query: String) -> Result<Listing> {
+    let root = in_workspace(&state, &folder, |root| Ok(root.to_path_buf()))?;
+    tauri::async_runtime::spawn_blocking(move || files::list(&root, &query))
         .await.map_err(|e| e.to_string())?
 }
 fn known_root(app: &tauri::AppHandle, folder: &str) -> Result<PathBuf> {
@@ -141,22 +153,23 @@ async fn list_known_notes(app: tauri::AppHandle, folder: String, query: String) 
 }
 #[tauri::command]
 async fn read_known_note(app: tauri::AppHandle, folder: String, path: String) -> Result<Note> {
-    tauri::async_runtime::spawn_blocking(move || files::read(&known_root(&app, &folder)?, &path))
+    tauri::async_runtime::spawn_blocking(move || files::read_local(&known_root(&app, &folder)?, &path))
         .await.map_err(|e| e.to_string())?
 }
 #[tauri::command]
 async fn read_note(state: State<'_, AppState>, folder: String, path: String) -> Result<Note> {
-    in_workspace(&state, &folder, |root| files::read(root, &path))
+    let root = in_workspace(&state, &folder, |root| Ok(root.to_path_buf()))?;
+    open_file(move || files::read(&root, &path)).await
 }
 #[tauri::command]
-async fn read_marp_theme(app: tauri::AppHandle, folder: String, path: String) -> Result<String> {
-    tauri::async_runtime::spawn_blocking(move || in_workspace(&app.state::<AppState>(), &folder, |root| files::read_marp_theme(root, &path)))
-        .await.map_err(|e| e.to_string())?
+async fn read_marp_theme(state: State<'_, AppState>, folder: String, path: String) -> Result<String> {
+    let root = in_workspace(&state, &folder, |root| Ok(root.to_path_buf()))?;
+    open_file(move || files::read_marp_theme(&root, &path)).await
 }
 #[tauri::command]
-async fn read_asset(app: tauri::AppHandle, folder: String, path: String) -> Result<Asset> {
-    tauri::async_runtime::spawn_blocking(move || in_workspace(&app.state::<AppState>(), &folder, |root| files::read_asset(root, &path)))
-        .await.map_err(|e| e.to_string())?
+async fn read_asset(state: State<'_, AppState>, folder: String, path: String) -> Result<Asset> {
+    let root = in_workspace(&state, &folder, |root| Ok(root.to_path_buf()))?;
+    open_file(move || files::read_asset(&root, &path)).await
 }
 #[tauri::command]
 async fn save_clipboard_image(app: tauri::AppHandle, folder: String, note_path: String, mime: String, data: String) -> Result<String> {

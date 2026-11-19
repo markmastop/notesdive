@@ -1,4 +1,4 @@
-use crate::{activate, files, AppState, Folder};
+use crate::{activate, files, open_file, AppState, Folder};
 use files::{Note, Result};
 use serde::Serialize;
 use std::{fs, path::{Path, PathBuf}, sync::Mutex};
@@ -42,7 +42,7 @@ fn prepare(path: &Path, active: Option<&Path>) -> Result<(PathBuf, Note)> {
 }
 
 #[tauri::command]
-pub fn open_finder_file(app: tauri::AppHandle, id: String) -> Result<OpenedFile> {
+pub async fn open_finder_file(app: tauri::AppHandle, id: String) -> Result<OpenedFile> {
     // Only paths delivered by the OS may activate an otherwise unknown folder.
     let path = {
         let state = app.state::<FinderState>();
@@ -52,7 +52,8 @@ pub fn open_finder_file(app: tauri::AppHandle, id: String) -> Result<OpenedFile>
     };
     let state = app.state::<AppState>();
     let active = state.workspace.lock().map_err(|e| e.to_string())?.as_ref().map(|ws| ws.root.clone());
-    let (root, note) = prepare(&path, active.as_deref())?;
+    let read_root = active.clone();
+    let (root, note) = open_file(move || prepare(&path, read_root.as_deref())).await?;
     let folder = if active.as_ref() == Some(&root) {
         Folder { path: root.to_string_lossy().into_owned(), name: root.file_name().unwrap_or(root.as_os_str()).to_string_lossy().into_owned() }
     } else {

@@ -3,6 +3,7 @@ use base64::Engine;
 use sha2::{Digest, Sha256};
 use std::{fs, io::{Read, Write}, path::{Component, Path, PathBuf}};
 use walkdir::WalkDir;
+use crate::cloud_files::{read_error, without_cloud_downloads};
 
 pub type Result<T> = std::result::Result<T, String>;
 pub const MAX_BYTES: u64 = 20 * 1024 * 1024;
@@ -57,10 +58,10 @@ pub fn resolve(root: &Path, relative: &str, existing: bool) -> Result<PathBuf> {
 }
 
 fn text(path: &Path) -> Result<String> {
-    let f = fs::File::open(path).map_err(|e| e.to_string())?;
+    let f = fs::File::open(path).map_err(read_error)?;
     if !f.metadata().map_err(|e| e.to_string())?.is_file() { return Err("This is not a regular file.".into()); }
     let mut data = Vec::new();
-    f.take(MAX_BYTES + 1).read_to_end(&mut data).map_err(|e| e.to_string())?;
+    f.take(MAX_BYTES + 1).read_to_end(&mut data).map_err(read_error)?;
     if data.len() as u64 > MAX_BYTES { return Err("This note exceeds the 20 MiB limit.".into()); }
     String::from_utf8(data).map_err(|_| "This note is not valid UTF-8 text.".into())
 }
@@ -68,6 +69,9 @@ fn text(path: &Path) -> Result<String> {
 pub fn read(root: &Path, relative: &str) -> Result<Note> {
     let content = text(&resolve(root, relative, true)?)?;
     Ok(Note { path: relative.into(), revision: revision(&content), content })
+}
+pub fn read_local(root: &Path, relative: &str) -> Result<Note> {
+    without_cloud_downloads(|| read(root, relative))
 }
 pub fn read_marp_theme(root: &Path, relative: &str) -> Result<String> {
     let rel = Path::new(relative);
@@ -168,6 +172,10 @@ pub fn create(root: &Path, relative: &str, content: &str) -> Result<Note> {
 }
 
 pub fn list(root: &Path, query: &str) -> Result<Listing> {
+    without_cloud_downloads(|| list_available(root, query))
+}
+
+fn list_available(root: &Path, query: &str) -> Result<Listing> {
     if !root.is_dir() { return Err("Your notes folder is no longer available. Reconnect it or choose another folder.".into()); }
     let mut result = Listing { entries: vec![], directories: vec![], warnings: vec![] };
     let query = query.trim().to_lowercase();
@@ -206,6 +214,30 @@ pub fn list(root: &Path, query: &str) -> Result<Listing> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_only_read_returns_a_note_with_its_revision() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let content = "# Available on disk\n";
+        fs::write(root.join("note.md"), content).unwrap();
+
+        let note = read_local(&root, "note.md").unwrap();
+        assert_eq!(note.path, "note.md");
+        assert_eq!(note.content, content);
+        assert_eq!(note.revision, revision(content));
+        assert!(read_local(&root, "../note.md").is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn blocked_cloud_read_explains_how_to_make_the_file_available() {
+        // Darwin returns EDEADLK when the current thread cannot hydrate a cloud file.
+        let message = crate::cloud_files::read_error(std::io::Error::from_raw_os_error(11));
+        assert!(message.to_ascii_lowercase().contains("download"), "{message}");
+        assert!(message.contains("Finder"), "{message}");
+    }
+
     #[test]
     fn lists_empty_directories_and_tracks_creation_rename_and_removal() {
         let dir = tempfile::tempdir().unwrap(); let root = dir.path().canonicalize().unwrap();

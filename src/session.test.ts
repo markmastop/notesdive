@@ -81,6 +81,23 @@ describe("document lifecycle", () => {
     expect(disk.get("a.md")).toBe("Keep me");
     expect(session.getSnapshot().text).toBe("# Second");
   });
+  it("releases navigation and keeps the active note when another note is unavailable locally", async () => {
+    const { session, api } = setup();
+    await session.restore();
+    await session.open("a.md");
+    const read = api.read;
+    const message = "This file is not downloaded. Download it in Finder and try again.";
+    api.read = async (folder, path) => {
+      if (path === "b.md") throw message;
+      return read(folder, path);
+    };
+    expect(await session.open("b.md")).toBe(false);
+    expect(session.getSnapshot()).toMatchObject({ note: { path: "a.md" }, text: "# First", error: message, busy: false });
+
+    api.read = read;
+    expect(await session.open("b.md")).toBe(true);
+    expect(session.getSnapshot()).toMatchObject({ note: { path: "b.md" }, text: "# Second", error: "", busy: false });
+  });
   it("saves a draft before switching folders and clears the old document", async () => {
     const { session, disk, api } = setup();
     await session.restore();

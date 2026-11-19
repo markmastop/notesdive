@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, desktop } from "./api";
+import { api, desktop, knownFolderApi } from "./api";
 import { TodoIndex, type TodoListing } from "./todos";
 
 const empty: TodoListing = { tasks: [], warnings: [], files: 0 };
@@ -27,7 +27,7 @@ export function useTodos(
       schedule.current = () => {};
       return;
     }
-    const index = new TodoIndex(api);
+    const index = new TodoIndex({ list: api.list, read: desktop ? knownFolderApi.read : api.read });
     const controller = new AbortController();
     let alive = true,
       running = false,

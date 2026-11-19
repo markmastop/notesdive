@@ -147,7 +147,7 @@ pub async fn list_project_notes(app: tauri::AppHandle, project_id: String, folde
 pub async fn read_project_note(app: tauri::AppHandle, project_id: String, folder: String, path: String, library: Option<String>) -> files::Result<files::Note> {
     tauri::async_runtime::spawn_blocking(move || {
         let root = project_root(&crate::libraries::scoped(&app, library.as_deref())?.config, &project_id, &folder)?;
-        files::read(&root, &path)
+        files::read_local(&root, &path)
     }).await.map_err(|e| e.to_string())?
 }
 pub fn contains_folder(app: &tauri::AppHandle, folder: &str) -> bool {
