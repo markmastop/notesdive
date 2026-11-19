@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { LoaderCircle, Search, Settings, X } from "lucide-react";
-import { invoke } from "@tauri-apps/api/core";
+import { LoaderCircle, Settings, X, Plus, Send, Copy, FileText, MessageSquare, Square } from "lucide-react";
 import { ResearchWebSearch } from "./ResearchWebSearch";
 import { desktop } from "./api";
 import { renderMarkdown } from "./markdown";
@@ -28,8 +27,8 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
   const [model, setModel] = useState("");
   const [loadingModels, setLoadingModels] = useState(false);
   const [question, setQuestion] = useState("");
-  const [includeNote, setIncludeNote] = useState(false);
-  useEffect(() => { setIncludeNote(false); }, [noteId]);
+  const [includeNote, setIncludeNote] = useState(true);
+  useEffect(() => { if (!local) setIncludeNote(false); }, [noteId, local]);
   const [sources, setSources] = useState<ResearchSource[]>([]);
   const [sourceTitle, setSourceTitle] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
@@ -41,6 +40,22 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const [elapsed, setElapsed] = useState(0);
+  const documentContext = includeNote && !!noteId;
+  const contextKey = local ? documentContext ? noteId! : "general" : "online";
+  const currentContext = useRef(contextKey);
+  currentContext.current = contextKey;
+  const submittedContext = useRef<string | null>(null);
+  const previousContext = useRef(contextKey);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const contextRevision = useRef(0);
+  const newConversation = () => { contextRevision.current++; setMessages([]); setTurns([]); setNotice(""); setError(""); };
+  useEffect(() => {
+    if (local && previousContext.current !== contextKey) {
+      newConversation(); setSources([]); setSourceTitle(""); setSourceUrl(""); setSourceExcerpt(""); setProgress(null);
+      if (asking) void localAi.cancel().catch(() => {});
+    }
+    previousContext.current = contextKey;
+  }, [contextKey, local]);
   const latestAnswer = useRef<HTMLElement>(null);
   const requestStatus = useRef<HTMLDivElement>(null);
   useEffect(() => { if (busy && local) requestStatus.current?.scrollIntoView({ block: "nearest" }); }, [busy, local]);
@@ -70,6 +85,7 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
       const available = local ? downloaded.filter((m) => m.installed && m.runtime) : await researchApi.models();
       if (!active.current || request !== modelRequest.current) return;
       setLocalModels(downloaded);
+      if (local && !available.length) setSettings(true);
       setModels(available);
       setModel((previous) => available.some((m) => m.id === previous) ? previous : available[0]?.id ?? "");
     } catch (e) { if (active.current && request === modelRequest.current) setError(String(e)); }
@@ -95,7 +111,7 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
   useEffect(() => {
     if (!local || !busy) return;
     let current = true;
-    const poll = () => { void localAi.progress().then((p) => { if (current && p.phase) setProgress(p); }).catch(() => {}); };
+    const poll = () => { void localAi.progress().then((p) => { if (current && p.phase && (!asking || submittedContext.current === currentContext.current)) setProgress(p); }).catch(() => {}); };
     poll(); const timer = window.setInterval(poll, 300);
     return () => { current = false; clearInterval(timer); };
   }, [local, busy]);
@@ -105,7 +121,7 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
       await setNetworkMode(next === "local");
       setProvider(next); setModels([]); setModel(""); setLocalModels([]);
       setMessages([]); setTurns([]); setSources([]); setSourceTitle(""); setSourceUrl(""); setSourceExcerpt("");
-      setIncludeNote(false); setApiKey(""); setNotice(""); setProgress(null);
+      setIncludeNote(next === "local"); setApiKey(""); setNotice(""); setProgress(null);
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   };
@@ -115,6 +131,7 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
       const result = await localAi[action](id);
       setNotice(result === false ? "Import cancelled." : action === "remove" ? "Local model removed." : "Qwen is ready for offline use.");
       await refreshModels();
+      if (action !== "remove" && result !== false) setSettings(false);
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); setProgress(null); setStopping(false); }
   };
@@ -132,40 +149,71 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
     } catch (e) { if (active.current) setError(String(e)); }
     finally { if (active.current) setBusy(false); }
   };
-  const ask = async () => {
-    if (busy || !question.trim()) return;
+  const canAsk = desktop && ready && !checking && (local || connected) && !!model && !busy && messages.length < 12;
+  const ask = async (prompt = question, title = prompt.trim()) => {
+    if (!canAsk || !prompt.trim()) return;
     setError(""); setNotice("");
     if (sourceUrl.trim() || sourceTitle.trim() || sourceExcerpt.trim()) {
       setError("Add or clear the source form before asking, so its information is included."); return;
     }
-    const submitted = question.trim();
+    const submitted = prompt.trim();
+    setQuestion(submitted);
+    const revision = contextRevision.current;
+    const requestContext = contextKey;
+    submittedContext.current = requestContext;
     const sentSources = [...new Map([...turns.flatMap((turn) => turn.sources), ...sources].map((source) => [source.url, { ...source }])).values()];
     const history: ResearchMessage[] = [...messages, { role: "user", content: researchPrompt(submitted, sources, includeNote && noteId ? noteText : undefined) }];
     setBusy(true); setAsking(true); setProgress(null); setStopping(false);
     try {
       const result = await researchApi.ask(model, history, provider);
-      if (!active.current) return;
+      if (!active.current || (local && (currentContext.current !== requestContext || contextRevision.current !== revision))) return;
       setMessages([...history, { role: "assistant", content: result.content }]);
-      setTurns((previous) => [...previous, { question: submitted, provider, ...result, sources: sentSources, date: new Date() }]);
+      setTurns((previous) => [...previous, { question: title, provider, ...result, sources: sentSources, date: new Date() }]);
       setQuestion("");
-    } catch (e) { if (active.current) setError(String(e)); }
+    } catch (e) { if (active.current && (!local || (currentContext.current === requestContext && contextRevision.current === revision))) setError(String(e)); }
     finally { if (active.current) { setBusy(false); setAsking(false); setProgress(null); setStopping(false); } }
   };
+  const sourceEditor = <details><summary>Supply source links and excerpts ({sources.length})</summary>
+          <p className="research-hint">Paste text from a source to let the model use it. Links alone are not read. These sources are included with each follow-up.</p>
+          {sources.map((source, i) => <div className="research-source" key={`${source.url}:${i}`}><a data-web-link href={source.url} onClick={(e) => openWebLink(e, setError)}>{source.title}</a><button className="icon-button" disabled={busy} aria-label={`Remove source ${source.title}`} onClick={() => setSources(sources.filter((_, index) => index !== i))}><X size={14} /></button></div>)}
+          <label>Source title<input value={sourceTitle} disabled={busy} maxLength={300} onChange={(e) => setSourceTitle(e.target.value)} /></label>
+          <label>Source URL<input type="url" placeholder="https://…" value={sourceUrl} disabled={busy} maxLength={2000} onChange={(e) => setSourceUrl(e.target.value)} /></label>
+          <label>Source excerpt<textarea rows={3} value={sourceExcerpt} disabled={busy} maxLength={12000} onChange={(e) => setSourceExcerpt(e.target.value)} /></label>
+          <button className="quiet-button" disabled={busy || !sourceUrl.trim() || sources.length >= 8} onClick={() => {
+            try { setSources([...sources, researchSource(sourceTitle, sourceUrl, sourceExcerpt)]); setSourceTitle(""); setSourceUrl(""); setSourceExcerpt(""); setError(""); }
+            catch (e) { setError(String(e)); }
+          }}>Add source</button>
+        </details>;
+  const status = <div ref={requestStatus} className="research-request-status" aria-live="polite">
+          {asking && (!local || !progress) && <p role="status">{local ? "Working locally" : "Waiting for OpenRouter"} · {elapsed}s{!local && " elapsed"}</p>}
+          {!local && asking && elapsed >= 20 && <p className="research-hint">This model is taking longer to respond. A result or error will appear here; you do not need to submit the question again.</p>}
+          {local && progress && busy && <div className="local-ai-progress" role="status">
+            <p>{({ connecting: "Connecting to model download", downloading: "Downloading Qwen", importing: "Importing Qwen", verifying: "Verifying model", loading: "Loading Qwen", generating: "Generating locally" } as Record<string, string>)[progress.phase] ?? progress.phase}{asking && ` · ${elapsed}s`}
+              {progress.total > 0 && ` · ${(progress.received / 1e9).toFixed(2)} / ${(progress.total / 1e9).toFixed(2)} GB`}</p>
+            {progress.total > 0 && <progress aria-label="Model download progress" value={progress.received} max={progress.total} />}
+            {progress.content && <div className="markdown-preview research-answer" dangerouslySetInnerHTML={{ __html: renderMarkdown(progress.content) }} />}
+          </div>}
+          {error && <p className="research-error" role="alert">{error}</p>}
+          {notice && <p className="research-notice" role="status">{notice}</p>}
+        </div>;
+  const quickActions = [
+    ["Summarize", "Summarize this document concisely in the document's language."],
+    ["Action items", "Extract concrete action items from this document in the document's language. Do not invent owners or deadlines."],
+    ["Rewrite", "Rewrite this document more clearly and concisely in the document's language, preserving its meaning."],
+  ];
   return <aside className="research-panel" aria-label="Research assistant">
-    <header className="research-heading"><div><strong>Research</strong><small>{local ? "Local Qwen · offline" : "OpenRouter · free models only"}</small></div>
-      <button className="icon-button" aria-label={local ? "Local AI settings" : "OpenRouter settings"} aria-expanded={settings} onClick={() => setSettings(!settings)}><Settings size={16} /></button>
+    <header className="research-heading"><div><strong>Assistant</strong><small>{local ? `${models.find((m) => m.id === model)?.name.split(" · ")[0] ?? "Qwen"} · local` : "OpenRouter · online"}</small></div>
+      <button className="icon-button" aria-label="New conversation" title="New conversation" disabled={busy || (!messages.length && !turns.length)} onClick={newConversation}><Plus size={16} /></button>
+      <button className={`icon-button${settings ? " active" : ""}`} aria-label={local ? "Local AI settings" : "OpenRouter settings"} aria-expanded={settings} title="AI settings" onClick={() => setSettings(!settings)}><Settings size={16} /></button>
       <button className="icon-button" aria-label="Close research" onClick={close}><X size={16} /></button>
     </header>
-    <div className="research-scroll">
-      <p className="research-hint">{local ? "Qwen runs inside NotesDive. Your questions and note context stay on this computer." : "Search the web or ask OpenRouter, then add what you want to keep."}</p>
-      <details><summary>About this conversation</summary><p className="research-hint">Only text you explicitly submit is sent to {local ? "the model on this computer" : "OpenRouter"}. Follow-ups include previous questions, answers and context until you start a new conversation. The conversation stays available when you close the panel or switch screens. It is cleared when you start a new conversation or quit NotesDive.</p></details>
-      {!desktop && <p role="status">Research is available in the NotesDive desktop app.</p>}
-      {checking && <p role="status">Checking connection…</p>}
+    {settings ? <div className="research-scroll research-preferences">
+      <div className="research-settings-title"><strong>AI settings</strong><button className="quiet-button" onClick={() => setSettings(false)}>Done</button></div>
       <label>AI provider<select aria-label="AI provider" value={provider} disabled={busy || !desktop || !ready} onChange={(e) => void changeProvider(e.target.value as ResearchProvider)}>
         <option value="local">On this computer · Qwen</option><option value="openrouter">Online · OpenRouter</option>
       </select></label>
-      <small>{local ? "Local mode blocks cloud AI, web search, reMarkable cloud requests and update checks. Model downloads below use the internet only when you choose Download." : "Online mode enables cloud connections. Only explicitly submitted note context is sent to OpenRouter."} Switching provider clears this conversation and supplied sources.</small>
-      {local && (settings || !models.length) && <section className="research-settings" aria-label="Local Qwen models">
+      <small>{local ? "Questions stay on this computer. Cloud services are disabled; model downloads connect only when you choose Download." : "Online mode enables cloud services. Note context is sent only when selected."} Switching provider clears this conversation.</small>
+            {local && <section className="research-settings" aria-label="Local Qwen models">
         <h3>Qwen models</h3><p>Download once, then use offline. No account, API key or separate app required. You can also import the matching official Q4_K_M GGUF file.</p>
         {localModels.map((m) => <div className="local-model" key={m.id}>
           <strong>{m.name}</strong><small>{(m.bytes / 1e9).toFixed(1)} GB · {m.memory}</small>
@@ -177,61 +225,57 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
           </div>
         </div>)}
       </section>}
-      {settings && !local && <section className="research-settings" aria-label="OpenRouter connection">
+      {!local && <section className="research-settings" aria-label="OpenRouter connection">
         <label>OpenRouter API key<input aria-label="OpenRouter API key" type="password" autoComplete="off" value={apiKey} disabled={busy || !desktop} onChange={(e) => setApiKey(e.target.value)} /></label>
         <div className="research-actions"><button className="quiet-button" disabled={busy || !desktop || !apiKey.trim()} onClick={() => void connection()}>Connect</button>
           {connected && <button className="quiet-button" disabled={busy} onClick={() => void connection(true)}>Disconnect</button>}</div>
         <small>Your key is stored in the system keychain. Free model availability and request limits vary.</small>
       </section>}
-      <p className="research-target">{noteName ? <>Current note: <strong>{noteName}</strong></> : "Open a Markdown note to use its context or append an answer. You can ask questions from any screen."}</p>
-      {!local && <ResearchWebSearch question={question} disabled={disabled} append={append} />}
-      <section className="research-step"><h3>1. Ask</h3>
-        <label>{local ? "Local model" : "Free model"}<select aria-label={local ? "Local research model" : "Free research model"} value={model} disabled={busy || loadingModels || !models.length} onChange={(e) => setModel(e.target.value)}>
-          {!models.length && <option value="">{loadingModels ? local ? "Loading local models…" : "Loading free models…" : "No models loaded"}</option>}
-          {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-        </select></label>
-        <button className="quiet-button" disabled={busy || loadingModels || !desktop} onClick={() => { setError(""); void refreshModels(); }}>{local ? "Refresh local models" : "Refresh free models"}</button>
-        <label>Question<textarea aria-label="Research question" placeholder="What would you like to find out?" rows={3} maxLength={16000} value={question} disabled={busy} onChange={(e) => setQuestion(e.target.value)} /></label>
-        <label className="research-checkbox"><input type="checkbox" checked={includeNote && !!noteId} disabled={busy || !noteId} onChange={(e) => setIncludeNote(e.target.checked)} />Include this note as context</label>
-        {includeNote && noteId && <small>The full current note will be sent with your next question.</small>}
-        <details><summary>Supply source links and excerpts ({sources.length})</summary>
-          <p className="research-hint">Paste text from a source to let the model use it. Links alone are not read. These sources are included with each follow-up.</p>
-          {sources.map((source, i) => <div className="research-source" key={`${source.url}:${i}`}><a data-web-link href={source.url} onClick={(e) => openWebLink(e, setError)}>{source.title}</a><button className="icon-button" disabled={busy} aria-label={`Remove source ${source.title}`} onClick={() => setSources(sources.filter((_, index) => index !== i))}><X size={14} /></button></div>)}
-          <label>Source title<input value={sourceTitle} disabled={busy} maxLength={300} onChange={(e) => setSourceTitle(e.target.value)} /></label>
-          <label>Source URL<input type="url" placeholder="https://…" value={sourceUrl} disabled={busy} maxLength={2000} onChange={(e) => setSourceUrl(e.target.value)} /></label>
-          <label>Source excerpt<textarea rows={3} value={sourceExcerpt} disabled={busy} maxLength={12000} onChange={(e) => setSourceExcerpt(e.target.value)} /></label>
-          <button className="quiet-button" disabled={busy || !sourceUrl.trim() || sources.length >= 8} onClick={() => {
-            try { setSources([...sources, researchSource(sourceTitle, sourceUrl, sourceExcerpt)]); setSourceTitle(""); setSourceUrl(""); setSourceExcerpt(""); setError(""); }
-            catch (e) { setError(String(e)); }
-          }}>Add source</button>
-        </details>
-        <div className="research-actions"><button className="quiet-button research-ask" disabled={!desktop || checking || (!local && !connected) || !model || busy || !question.trim() || messages.length >= 12} onClick={() => void ask()}>{busy ? <LoaderCircle size={14} className="spin" /> : <Search size={14} />}{busy ? "Working…" : turns.length ? "Ask follow-up" : local ? "Ask local Qwen" : "Ask OpenRouter"}</button>
-          {!local && <button className="quiet-button" disabled={!desktop || !question.trim()} onClick={() => void invoke("open_web_link", { url: `https://www.google.com/search?q=${encodeURIComponent(question.trim())}` }).catch(() => setError("Could not open Google in your browser."))}>Google ↗</button>}
-          {local && busy && <button className="quiet-button" disabled={stopping} onClick={() => void stop()}>{stopping ? "Stopping…" : "Stop local AI"}</button>}</div>
-        <div ref={requestStatus} className="research-request-status" aria-live="polite">
-          {asking && <p role="status">Waiting for {local ? "local Qwen" : "OpenRouter"} · {elapsed}s elapsed. Your question has been submitted; the answer will appear here.</p>}
-          {asking && elapsed >= 20 && <p className="research-hint">This model is taking longer to respond. A result or error will appear here; you do not need to submit the question again.</p>}
-          {local && progress && busy && <div className="local-ai-progress" role="status">
-            <p>{({ connecting: "Connecting to model download", downloading: "Downloading Qwen", importing: "Importing Qwen", verifying: "Verifying model", loading: "Loading Qwen", generating: "Generating locally" } as Record<string, string>)[progress.phase] ?? progress.phase}
-              {progress.total > 0 && ` · ${(progress.received / 1e9).toFixed(2)} / ${(progress.total / 1e9).toFixed(2)} GB`}</p>
-            {progress.total > 0 && <progress aria-label="Model download progress" value={progress.received} max={progress.total} />}
-            {progress.content && <div className="markdown-preview research-answer" dangerouslySetInnerHTML={{ __html: renderMarkdown(progress.content) }} />}
-          </div>}
-          {error && <p className="research-error" role="alert">{error}</p>}
-          {notice && <p className="research-notice" role="status">{notice}</p>}
-        </div>
-      </section>
-      {!!turns.length && <section className="research-step"><h3>2. Review and add</h3><p className="research-hint">Review claims and links before use. Edit an answer to select the portion you want to keep.</p>
+
+      <label>{local ? "Local model" : "Free model"}<select aria-label={local ? "Local research model" : "Free research model"} value={model} disabled={busy || loadingModels || !models.length} onChange={(e) => setModel(e.target.value)}>
+        {!models.length && <option value="">{loadingModels ? "Loading models…" : "No model installed"}</option>}
+        {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+      </select></label>
+      <button className="quiet-button" disabled={busy || loadingModels || !desktop} onClick={() => { setError(""); void refreshModels(); }}>{local ? "Refresh local models" : "Refresh free models"}</button>
+      {local && sourceEditor}
+      <details><summary>About this conversation</summary><p className="research-hint">Follow-ups include earlier questions, answers and supplied context. Conversations stay in memory until you clear them or quit NotesDive. In local mode, changing between a document and a general question starts a fresh conversation. Review answers before use.</p></details>
+      {status}
+      {local && busy && <button className="quiet-button" disabled={stopping} onClick={() => void stop()}>{stopping ? "Stopping…" : "Stop local AI"}</button>}
+    </div> : <>
+      <div className="research-context">
+        {local ? <>
+          <div className="research-scope" role="group" aria-label="Question context">
+            <button type="button" aria-pressed={documentContext} disabled={busy || !noteId} onClick={() => setIncludeNote(true)}><FileText size={13} /> Document</button>
+            <button type="button" aria-pressed={!documentContext} disabled={busy} onClick={() => setIncludeNote(false)}><MessageSquare size={13} /> General question</button>
+          </div>
+          {documentContext && <div className="research-document" title={noteName ?? ""}>{noteName}</div>}
+          {documentContext && <div className="research-quick-actions">{quickActions.map(([label, prompt]) => <button type="button" className="quiet-button" key={label} disabled={!canAsk} onClick={() => void ask(prompt, label)}>{label}</button>)}</div>}
+        </> : <label className="research-checkbox research-target"><input type="checkbox" checked={documentContext} disabled={busy || !noteId} onChange={(e) => setIncludeNote(e.target.checked)} aria-label="Include this note as context" /><span>{noteName ?? "No document selected"}</span></label>}
+      </div>
+      <div className="research-scroll research-conversation">
+        {!desktop && <p role="status">AI is available in the NotesDive desktop app.</p>}
+        {checking && <p role="status">Checking connection…</p>}
+        {!turns.length && !busy && <p className="research-empty">{documentContext ? "Choose an action or ask about this document." : "What would you like to work on?"}</p>}
         {turns.map((turn, i) => <article className="research-turn" key={i} ref={i === turns.length - 1 ? latestAnswer : undefined}><h4>{turn.question}</h4>
           {turn.truncated && <p className="research-hint" role="status">Partial answer: generation stopped or reached its output limit. You can keep this text or ask it to continue.</p>}
           <div className="markdown-preview research-answer" onClickCapture={(e) => openWebLink(e, setError)} dangerouslySetInnerHTML={{ __html: renderMarkdown(turn.content) }} />
-          <details><summary>Edit text to insert</summary><textarea aria-label={`Edit research answer ${i + 1}`} rows={8} disabled={busy} value={turn.content} onChange={(e) => setTurns((previous) => previous.map((t, index) => index === i ? { ...t, content: e.target.value } : t))} /></details>
-          <button className="quiet-button" disabled={disabled || busy || !turn.content.trim()} title={noteName ? `Append to ${noteName}` : "Open a Markdown note first"} onClick={() => { if (append(researchMarkdown(turn.content, turn.model, turn.sources, turn.date, turn.truncated, turn.provider))) setNotice(`Added to ${noteName}.`); else setError("Open an editable Markdown note before adding this answer."); }}>Append answer + sources to note</button>
-          <small>{turn.model} · {turn.sources.length} supplied sources</small>
+          <details><summary>{local ? "Edit answer" : "Edit text to insert"}</summary><textarea aria-label={`Edit research answer ${i + 1}`} rows={8} disabled={busy} value={turn.content} onChange={(e) => setTurns((previous) => previous.map((t, index) => index === i ? { ...t, content: e.target.value } : t))} /></details>
+          <div className="research-turn-actions"><button className="quiet-button" disabled={busy} aria-label={`Copy answer ${i + 1}`} onClick={() => void navigator.clipboard.writeText(turn.content).then(() => setNotice("Answer copied.")).catch(() => setError("Could not copy this answer."))}><Copy size={13} /> Copy</button>
+          <button className="quiet-button" disabled={disabled || busy || !turn.content.trim()} title={noteName ? `Append to ${noteName}` : "Open a Markdown note first"} onClick={() => { if (append(researchMarkdown(turn.content, turn.model, turn.sources, turn.date, turn.truncated, turn.provider))) setNotice(`Added to ${noteName}.`); else setError("Open an editable Markdown note before adding this answer."); }}>{local ? "Add to document" : "Append answer + sources to note"}</button></div>
+          {!local && <small>{turn.model} · {turn.sources.length} supplied sources</small>}
         </article>)}
-        <button className="quiet-button" disabled={busy} onClick={() => { setMessages([]); setTurns([]); setNotice(""); setError(""); }}>New conversation</button>
-        <small>New conversation clears previous questions and answers. Supplied sources remain.</small>
-      </section>}
-    </div>
+        {status}
+      </div>
+      <div className="research-composer">
+        {!local && <details className="research-online-tools"><summary>Web search and sources</summary><ResearchWebSearch question={question} disabled={disabled} append={append} />{sourceEditor}</details>}
+        <textarea ref={input} aria-label="Research question" placeholder={documentContext ? "Ask about this document…" : "Ask a question…"} rows={2} maxLength={16000} value={question} disabled={busy} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void ask(); }
+        }} />
+        <div className="research-send-row"><small>{local ? "On this computer" : "Online · OpenRouter"}</small>
+          {local && busy ? <button className="quiet-button" disabled={stopping} onClick={() => void stop()}><Square size={13} />{stopping ? "Stopping…" : "Stop local AI"}</button> :
+          <button className="quiet-button research-ask" disabled={!canAsk || !question.trim()} title="Enter to send · Shift+Enter for a new line" onClick={() => void ask()}>{busy ? <LoaderCircle size={14} className="spin" /> : <Send size={14} />}{local ? "Send" : busy ? "Working…" : turns.length ? "Ask follow-up" : "Ask OpenRouter"}</button>}
+        </div>
+      </div>
+    </>}
   </aside>;
 }

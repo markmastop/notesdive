@@ -2985,3 +2985,32 @@ button svg {
 .local-model { padding: 12px 0; border-top: 1px solid var(--border); }
 .local-model > strong, .local-model > small { display: block; margin-bottom: 6px; }
 .local-ai-progress progress { width: 100%; accent-color: var(--accent); }
+
+/* Keep everyday local AI focused on context, conversation and one composer. */
+.research-heading { flex-shrink: 0; padding: 10px 12px; }
+.research-heading small { font-size: 10px; }
+.research-context { flex-shrink: 0; padding: 10px 12px 8px; border-bottom: 1px solid var(--border); }
+.research-scope { display: flex; gap: 4px; }
+.research-scope button { display: flex; align-items: center; justify-content: center; gap: 5px; flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid transparent; border-radius: 5px; color: var(--muted); background: transparent; font: inherit; font-size: 11px; cursor: pointer; }
+.research-scope button[aria-pressed="true"] { color: var(--text); background: #eee8dd; border-color: #ddd2c0; }
+.research-scope button:disabled { opacity: .45; cursor: default; }
+.research-document { margin-top: 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }
+.research-quick-actions { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 8px; }
+.research-quick-actions .quiet-button { padding: 4px 8px; font-size: 11px; }
+.research-conversation { flex: 1; padding: 12px; }
+.research-empty { margin: 4px 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+.research-composer { flex-shrink: 0; padding: 10px 12px; border-top: 1px solid var(--border); }
+.research-composer > textarea { display: block; max-height: 160px; min-height: 58px; font-size: 12px; }
+.research-send-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 7px; }
+.research-send-row .quiet-button { padding: 6px 10px; }
+.research-panel .research-target { margin: 0; padding: 0; border: 0; background: transparent; }
+.research-target span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.research-turn { padding-bottom: 12px; margin-bottom: 12px; }
+.research-turn h4 { margin: 0 0 8px; font-size: 12px; }
+.research-turn-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.research-turn-actions .quiet-button { padding: 5px 8px; font-size: 11px; }
+.research-turn summary { margin: 8px 0; font-size: 11px; color: var(--muted); }
+.research-preferences { flex: 1; }
+.research-settings-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.research-online-tools { max-height: 230px; overflow: auto; }
+.research-online-tools > summary { margin: 0 0 7px; font-size: 11px; }

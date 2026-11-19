@@ -4220,6 +4220,8 @@ test("research web search sends only the query and saves a selected result", asy
   await page.getByRole("button", { name: "Welcome", exact: true }).click();
   await page.getByRole("button", { name: "Toggle research assistant" }).click();
   const panel = page.getByRole("complementary", { name: "Research assistant" });
+  await panel.getByRole("button", { name: "Done", exact: true }).click();
+  await panel.getByText("Web search and sources", { exact: true }).click();
   await panel.getByText("Web search", { exact: true }).click();
   await panel.getByLabel("Search terms").fill("dutch research & sources");
   await panel.getByRole("button", { name: "DuckDuckGo ↗" }).click();
@@ -4247,6 +4249,7 @@ test("research reviews free-model answers and appends sources with autosave", as
   await panel.getByRole("button", { name: "OpenRouter settings" }).click();
   await expect(panel.getByLabel("OpenRouter API key")).toHaveValue("");
   await panel.getByRole("button", { name: "OpenRouter settings" }).click();
+  await panel.getByText("Web search and sources", { exact: true }).click();
   await panel.getByText("Supply source links and excerpts", { exact: false }).click();
   await panel.getByLabel("Source title", { exact: true }).fill("Evidence page");
   await panel.getByLabel("Source URL", { exact: true }).fill("https://example.com/evidence");
@@ -4697,13 +4700,11 @@ test("local Qwen installs from the app and uses note context without cloud reque
   const panel = page.getByRole("complementary", { name: "Research assistant" });
   await expect(panel.getByLabel("AI provider")).toHaveValue("local");
   await expect(panel.getByText("Web search", { exact: true })).toHaveCount(0);
-  await expect(panel.getByRole("button", { name: "Ask local Qwen", exact: true })).toBeDisabled();
   await panel.getByRole("button", { name: "Download Qwen3 4B", exact: true }).click();
-  await expect(panel.getByLabel("Local research model")).toHaveValue("qwen3-4b");
-  await panel.getByLabel("Include this note as context").check();
+  await expect(panel.getByRole("button", { name: "Document", exact: true })).toHaveAttribute("aria-pressed", "true");
   await panel.getByLabel("Research question").fill("Vat mijn notitie samen");
   await page.evaluate(() => { (window as any).__test.research.paused = true; });
-  await panel.getByRole("button", { name: "Ask local Qwen", exact: true }).click();
+  await panel.getByRole("button", { name: "Send", exact: true }).click();
   await expect(panel.getByText("Lokaal concept", { exact: true })).toBeVisible();
   await panel.getByRole("button", { name: "Stop local AI", exact: true }).click();
   await expect(panel.locator(".research-turn")).toContainText("Een lokaal Qwen-antwoord");
@@ -4711,15 +4712,16 @@ test("local Qwen installs from the app and uses note context without cloud reque
   expect(state.localRequests[0].messages[0].content).toContain("A little room to think");
   expect(state.requests).toHaveLength(0);
   expect(updates).toBe(0);
-  await panel.getByRole("button", { name: "Append answer + sources to note" }).click();
+  await panel.getByRole("button", { name: "Add to document" }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__test.files["Welcome.md"])).toContain("AI draft · Local Qwen");
   await page.screenshot({ path: "test-results/local-qwen.png", animations: "disabled" });
+  await panel.getByRole("button", { name: "Local AI settings", exact: true }).click();
   await panel.getByLabel("AI provider").selectOption("openrouter");
   await expect(panel.locator(".research-turn")).toHaveCount(0);
   await expect(panel.getByLabel("OpenRouter API key")).toBeVisible();
   await panel.getByLabel("AI provider").selectOption("local");
   await panel.getByRole("button", { name: "Remove Qwen3 4B", exact: true }).click();
-  await expect(panel.getByRole("button", { name: "Ask local Qwen", exact: true })).toBeDisabled();
+  await expect(panel.getByRole("button", { name: "Download Qwen3 4B", exact: true })).toBeVisible();
 });
 
 test("local Qwen keeps failed questions and never falls back to a cloud model", async ({ page }) => {
@@ -4729,8 +4731,73 @@ test("local Qwen keeps failed questions and never falls back to a cloud model", 
   await page.getByRole("button", { name: "Toggle research assistant" }).click();
   const panel = page.getByRole("complementary", { name: "Research assistant" });
   await panel.getByLabel("Research question").fill("Een lange notitie");
-  await panel.getByRole("button", { name: "Ask local Qwen", exact: true }).click();
+  await panel.getByRole("button", { name: "Send", exact: true }).click();
   await expect(panel.getByRole("alert")).toContainText("too long");
   await expect(panel.getByLabel("Research question")).toHaveValue("Een lange notitie");
   expect(await page.evaluate(() => (window as any).__test.research.requests)).toHaveLength(0);
+});
+
+
+test("compact local assistant defaults to the selected document and isolates general questions", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("test-local-qwen", "true"));
+  await page.goto("/");
+  await page.evaluate(() => { (window as any).__test.research.installed = true; });
+  await page.getByRole("button", { name: "All files", exact: true }).click();
+  await page.getByRole("button", { name: "Welcome", exact: true }).click();
+  await page.getByRole("button", { name: "Toggle research assistant" }).click();
+  const panel = page.getByRole("complementary", { name: "Research assistant" });
+  await expect(panel.getByRole("button", { name: "Document", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByLabel("AI provider")).toHaveCount(0);
+  await expect(panel.getByLabel("Local research model")).toHaveCount(0);
+  await expect(panel.locator(".research-document")).toContainText("Welcome.md");
+  await panel.getByRole("button", { name: "Summarize", exact: true }).click();
+  await expect(panel.locator(".research-turn")).toContainText("Een lokaal Qwen-antwoord");
+  const first = await page.evaluate(() => (window as any).__test.research.localRequests[0]);
+  expect(first.messages[0].content).toContain("A little room to think");
+  expect(first.messages[0].content).toContain("Summarize this document");
+  await page.screenshot({ path: "test-results/local-assistant-document.png", animations: "disabled" });
+  await panel.getByRole("button", { name: "General question", exact: true }).click();
+  await expect(panel.locator(".research-turn")).toHaveCount(0);
+  await panel.getByLabel("Research question").fill("Leg Markdown uit");
+  await panel.getByLabel("Research question").press("Enter");
+  await expect(panel.locator(".research-turn")).toHaveCount(1);
+  const general = await page.evaluate(() => (window as any).__test.research.localRequests[1]);
+  expect(general.messages).toHaveLength(1);
+  expect(general.messages[0].content).toBe("Leg Markdown uit");
+  await panel.getByRole("button", { name: "Document", exact: true }).click();
+  await expect(panel.locator(".research-turn")).toHaveCount(0);
+  await panel.getByLabel("Research question").fill("Eerste regel");
+  await panel.getByLabel("Research question").press("Shift+Enter");
+  await expect(panel.getByLabel("Research question")).toHaveValue("Eerste regel\n");
+  expect(await page.evaluate(() => (window as any).__test.research.localRequests.length)).toBe(2);
+  await page.setViewportSize({ width: 760, height: 520 });
+  await expect(panel.getByLabel("Research question")).toBeInViewport();
+  await expect(panel.getByRole("button", { name: "Send", exact: true })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: "test-results/local-assistant-compact.png", animations: "disabled" });
+});
+
+test("local document changes cancel old answers and start with fresh document context", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("test-local-qwen", "true"));
+  await page.goto("/");
+  await page.evaluate(() => { const r = (window as any).__test.research; r.installed = true; r.paused = true; });
+  await page.getByRole("button", { name: "All files", exact: true }).click();
+  await page.getByRole("button", { name: "Welcome", exact: true }).click();
+  await page.getByRole("button", { name: "Toggle research assistant" }).click();
+  const panel = page.getByRole("complementary", { name: "Research assistant" });
+  await panel.getByRole("button", { name: "Summarize", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => !!(window as any).__test.research.finish)).toBe(true);
+  await page.getByRole("button", { name: "Close research", exact: true }).click();
+  await page.getByRole("button", { name: "Back to notes", exact: true }).click();
+  await page.getByRole("button", { name: "A quieter workspace", exact: true }).click();
+  await page.getByRole("button", { name: "Toggle research assistant" }).click();
+  await expect(panel.locator(".research-document")).toContainText("A quieter workspace.md");
+  await expect(panel.locator(".research-turn")).toHaveCount(0);
+  await page.evaluate(() => { (window as any).__test.research.paused = false; });
+  await panel.getByRole("button", { name: "Summarize", exact: true }).click();
+  await expect(panel.locator(".research-turn")).toHaveCount(1);
+  const next = await page.evaluate(() => (window as any).__test.research.localRequests[1]);
+  expect(next.messages).toHaveLength(1);
+  expect(next.messages[0].content).toContain("Less noise. More focus.");
+  expect(next.messages[0].content).not.toContain("A little room to think");
 });
