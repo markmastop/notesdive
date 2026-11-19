@@ -1206,6 +1206,10 @@ export default function App() {
               forget={(path) => libraryAction(() => libraryApi.forget(path))}
               reload={() => libraryAction(async () => {})}
               migrate={() => libraryAction(async () => { await libraryApi.importLegacy(); })} />
+            <section className="settings-folders" aria-label="Local AI settings">
+              <div className="home-section-heading"><div><h2>Local AI · Qwen</h2><p>Download Qwen once and ask questions or summarize notes on this computer. No account or separate app required.</p></div>
+                <button className="quiet-button" onClick={() => { setResearchStarted(true); setResearchOpen(true); }}><Search size={15} /> Configure AI</button></div>
+            </section>
             <section className="settings-folders" aria-label="Local transcription settings">
               <div className="home-section-heading"><div><h2>Local transcription</h2><p>Record your microphone or transcribe audio and video files on your computer with whisper.cpp.</p></div>
                 <button className="quiet-button" onClick={openTranscription}><Mic size={15} /> Open transcription</button></div>

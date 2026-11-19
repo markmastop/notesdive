@@ -1,7 +1,7 @@
 {
   "name": "notesdive",
   "private": true,
-  "version": "0.20.1",
+  "version": "0.21.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
@@ -12,7 +12,8 @@
     "test:e2e": "playwright test",
     "check": "npm run test && npm run build",
     "release:mac": "tauri build --bundles dmg && node scripts/package-mac-release.mjs",
-    "test:release": "node --test scripts/*.test.mjs"
+    "test:release": "node --test scripts/*.test.mjs",
+    "prepare:local-ai": "node scripts/prepare-local-ai.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.8.1",

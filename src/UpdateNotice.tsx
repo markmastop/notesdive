@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ArrowUpRight, Download, RefreshCw, X } from "lucide-react";
 import { version } from "../package.json";
 import { desktop } from "./api";
+import { networkMode, useLocalMode } from "./networkMode";
 import { RELEASES_URL, UpdateClient, type UpdateResult } from "./updates";
 
 let clientPromise: Promise<UpdateClient> | undefined;
@@ -23,6 +24,7 @@ const getClient = () =>
     }));
 
 export function UpdateNotice() {
+  const local = useLocalMode();
   const [expanded, setExpanded] = useState(false);
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<UpdateResult | null>(null);
@@ -30,6 +32,7 @@ export function UpdateNotice() {
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const check = async () => {
+    if (await networkMode()) return;
     setChecking(true);
     setOpenError("");
     try {
@@ -45,12 +48,12 @@ export function UpdateNotice() {
     }
   };
   useEffect(() => {
-    if (!desktop) return;
+    if (!desktop || local) return;
     let active = true;
     const update = () => {
       if (document.hidden) return;
-      void getClient()
-        .then((client) => client.check())
+      void networkMode().then((local) => { if (local) throw new Error("Local mode"); return getClient(); })
+        .then((client) => { if (!active) throw new Error("Local mode"); return client.check(); })
         .then((next) => {
           if (active) setResult(next);
         })
@@ -61,10 +64,11 @@ export function UpdateNotice() {
     window.addEventListener("focus", update);
     return () => {
       active = false;
+      void clientPromise?.then((client) => client.cancel());
       clearInterval(interval);
       window.removeEventListener("focus", update);
     };
-  }, []);
+  }, [local]);
   useEffect(() => {
     if (!expanded) return;
     const pointer = (event: PointerEvent) => {
@@ -93,7 +97,7 @@ export function UpdateNotice() {
       setOpenError(`Could not open your browser. Please visit ${RELEASES_URL}.`);
     }
   };
-  const release = result?.release;
+  const release = local ? null : result?.release;
   return (
     <div className="app-updates" ref={container}>
       <button
@@ -142,6 +146,7 @@ export function UpdateNotice() {
             You’re using version {version}
             {import.meta.env.DEV ? " (development)" : ""}.
           </p>
+          {local && <p>Update checks are disabled in local mode.</p>}
           <div role="status">
             {checking ? (
               <p>Checking for updates…</p>
@@ -174,7 +179,7 @@ export function UpdateNotice() {
           )}
           <div className="update-panel-footer">
             <button
-              disabled={!desktop || checking}
+              disabled={!desktop || checking || local}
               onClick={() => void check()}
             >
               <RefreshCw size={13} className={checking ? "spin" : ""} /> Check

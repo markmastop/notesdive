@@ -2981,3 +2981,7 @@ button svg {
 .transcription-saved button { margin: 12px 8px 0 0; }
 .transcription-saved p { margin-bottom: 0; }
 .transcription-dialog .transcription-unsaved { padding: 10px 12px; border: 1px solid #ddc99b; background: #fff5df; border-radius: 6px; color: #765c2d; }
+
+.local-model { padding: 12px 0; border-top: 1px solid var(--border); }
+.local-model > strong, .local-model > small { display: block; margin-bottom: 6px; }
+.local-ai-progress progress { width: 100%; accent-color: var(--accent); }

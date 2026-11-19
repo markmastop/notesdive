@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "NotesDive",
-  "version": "0.20.1",
+  "version": "0.21.0",
   "identifier": "app.notesdive.desktop",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "npm run prepare:local-ai && npm run dev",
     "devUrl": "http://127.0.0.1:1420",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "npm run prepare:local-ai && npm run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -29,7 +29,10 @@
     "active": true,
     "fileAssociations": [
       {
-        "ext": ["md", "markdown"],
+        "ext": [
+          "md",
+          "markdown"
+        ],
         "name": "Markdown document",
         "role": "Editor",
         "rank": "Alternate"
@@ -59,11 +62,15 @@
       "../licenses/office-kit-pptx-LICENSE.txt": "office-kit-pptx-LICENSE.txt",
       "../licenses/office-kit-pptx-preview-LICENSE.txt": "office-kit-pptx-preview-LICENSE.txt",
       "../licenses/remarkable-LICENSE.txt": "remarkable-LICENSE.txt",
-      "../licenses/remarkable-rm-LICENSE.txt": "remarkable-rm-LICENSE.txt"
+      "../licenses/remarkable-rm-LICENSE.txt": "remarkable-rm-LICENSE.txt",
+      "runtime/": "local-ai/",
+      "../licenses/local-ai-LICENSE.txt": "local-ai-LICENSE.txt",
+      "../licenses/Qwen3-LICENSE.txt": "Qwen3-LICENSE.txt"
     },
     "macOS": {
       "signingIdentity": "-",
-      "entitlements": "Entitlements.plist"
+      "entitlements": "Entitlements.plist",
+      "minimumSystemVersion": "13.3"
     }
   }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "notesdive"
-version = "0.20.1"
+version = "0.21.0"
 description = "A quiet home for your Markdown notes"
 license = "MIT"
 authors = ["NotesDive"]
@@ -26,6 +26,10 @@ tempfile = "3"
 base64 = "0.22"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 futures-util = "0.3"
-tokio = { version = "1", features = ["sync", "time"] }
+tokio = { version = "1", features = ["sync", "time", "macros"] }
 uuid = { version = "1", features = ["v4"] }
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+
+# Keep multi-gigabyte model verification responsive in development builds too.
+[profile.dev.package.sha2]
+opt-level = 3

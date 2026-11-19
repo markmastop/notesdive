@@ -72,6 +72,7 @@ pub async fn google_search(query: String) -> Result<Vec<SearchResult>> {
         return Err("Enter a search query of up to 500 characters.".into());
     }
     let key = key().await?.ok_or("Save a Serper API key first.")?;
+    crate::offline::require_cloud()?;
     let client = Client::builder()
         .timeout(Duration::from_secs(15))
         .redirect(reqwest::redirect::Policy::none())

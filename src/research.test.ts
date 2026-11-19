@@ -17,8 +17,13 @@ describe("research provenance", () => {
   });
   it("marks truncated answers in saved Markdown", () => {
     const text = researchMarkdown("Partial text", "test/model:free", [], new Date("2026-11-02T10:00:00Z"), true);
-    expect(text).toContain("> Partial AI answer: the model reached its output limit.");
+    expect(text).toContain("> Partial AI answer: generation stopped or reached its output limit.");
     expect(text).toContain("Partial text");
+  });
+  it("labels local model provenance without attributing it to a cloud service", () => {
+    const text = researchMarkdown("Lokaal antwoord", "qwen3-4b", [], new Date("2026-11-19T10:00:00Z"), false, "local");
+    expect(text).toContain("AI draft · Local Qwen / qwen3-4b");
+    expect(text).not.toContain("OpenRouter");
   });
   it("rejects executable and local source URLs", () => {
     for (const url of ["javascript:alert(1)", "file:///etc/passwd", "data:text/html,test", "relative/path"]) {

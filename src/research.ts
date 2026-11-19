@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { webUrl } from "./webLinks";
+export type ResearchProvider = "openrouter" | "local";
 export type ResearchModel = { id: string; name: string };
 export type ResearchMessage = { role: "user" | "assistant"; content: string };
 export type ResearchSource = { title: string; url: string; excerpt: string };
@@ -9,7 +10,7 @@ export const researchApi = {
   connect: (apiKey: string): Promise<void> => invoke("research_connect", { apiKey }),
   disconnect: (): Promise<void> => invoke("research_disconnect"),
   models: (): Promise<ResearchModel[]> => invoke("research_models"),
-  ask: (model: string, messages: ResearchMessage[]): Promise<ResearchAnswer> => invoke("research_ask", { model, messages }),
+  ask: (model: string, messages: ResearchMessage[], provider: ResearchProvider = "openrouter"): Promise<ResearchAnswer> => provider === "local" ? invoke("local_ai_ask", { id: model, messages }) : invoke("research_ask", { model, messages }),
 };
 export function researchSource(title: string, url: string, excerpt: string): ResearchSource {
   const safe = webUrl(url.trim());
@@ -22,9 +23,9 @@ export function researchPrompt(question: string, sources: ResearchSource[], note
   ].filter(Boolean).join("\n\n");
 }
 const label = (value: string) => value.replace(/[\r\n]+/g, " ").replace(/[\\[\]]/g, "\\$&");
-export function researchMarkdown(content: string, model: string, sources: ResearchSource[], date = new Date(), truncated = false): string {
+export function researchMarkdown(content: string, model: string, sources: ResearchSource[], date = new Date(), truncated = false, provider: ResearchProvider = "openrouter"): string {
   const links = sources.map((s) => `- [${label(s.title)}](<${s.url.replace(/>/g, "%3E")}>)`).join("\n");
-  return `${truncated ? "> Partial AI answer: the model reached its output limit.\n\n" : ""}${content.trim()}\n\n${links ? `### Supplied sources\n\n${links}\n\n` : ""}> AI draft · OpenRouter / ${label(model)} · Added ${date.toISOString().slice(0, 10)}. Links and claims have not been independently verified.\n`;
+  return `${truncated ? "> Partial AI answer: generation stopped or reached its output limit.\n\n" : ""}${content.trim()}\n\n${links ? `### Supplied sources\n\n${links}\n\n` : ""}> AI draft · ${provider === "local" ? "Local Qwen" : "OpenRouter"} / ${label(model)} · Added ${date.toISOString().slice(0, 10)}. Links and claims have not been independently verified.\n`;
 }
 
 export function searchResultMarkdown(source: ResearchSource): string {

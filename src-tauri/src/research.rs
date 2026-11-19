@@ -46,6 +46,7 @@ fn client() -> Result<Client> {
         .map_err(|_| "Could not start the OpenRouter connection.".into())
 }
 async fn response(request: RequestBuilder, limit: usize) -> Result<Value> {
+    crate::offline::require_cloud()?;
     let mut response = request.send().await.map_err(|error| if error.is_timeout() {
         "OpenRouter took too long to respond. Your question is still available; retry or choose another free model."
     } else { "Could not reach OpenRouter. Check your connection or try again later." })?;
@@ -94,10 +95,10 @@ async fn catalogue(client: &Client) -> Result<Vec<Model>> {
 #[tauri::command]
 pub async fn research_models() -> Result<Vec<Model>> { catalogue(&client()?).await }
 #[derive(Deserialize, Serialize)]
-pub struct Message { role: String, content: String }
+pub struct Message { pub(crate) role: String, pub(crate) content: String }
 #[derive(Serialize)]
-pub struct Answer { content: String, model: String, truncated: bool }
-fn payload(model: &str, messages: &[Message]) -> Result<Value> {
+pub struct Answer { pub(crate) content: String, pub(crate) model: String, pub(crate) truncated: bool }
+pub(crate) fn history(messages: &[Message]) -> Result<Vec<Value>> {
     if messages.is_empty() || messages.len() > 12 || messages.last().is_none_or(|m| m.role != "user")
         || messages.iter().any(|m| !["user", "assistant"].contains(&m.role.as_str()) || m.content.trim().is_empty())
         || messages.iter().map(|m| m.content.len()).sum::<usize>() > 64_000 {
@@ -105,6 +106,10 @@ fn payload(model: &str, messages: &[Message]) -> Result<Value> {
     }
     let mut history = vec![json!({"role": "system", "content": SYSTEM})];
     history.extend(messages.iter().map(|m| json!(m)));
+    Ok(history)
+}
+fn payload(model: &str, messages: &[Message]) -> Result<Value> {
+    let history = history(messages)?;
     let mut body = json!({"model": model, "messages": history, "stream": false, "max_tokens": 8192,
         "provider": {"require_parameters": true, "allow_fallbacks": false,
             "max_price": {"prompt": 0, "completion": 0, "request": 0}}});

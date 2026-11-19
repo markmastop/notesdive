@@ -6,6 +6,8 @@ mod finder;
 mod pdf_export;
 mod browser;
 mod research;
+mod offline;
+mod local_ai;
 mod google_search;
 mod updates;
 mod projects;
@@ -173,13 +175,15 @@ async fn create_note(state: State<'_, AppState>, folder: String, path: String, c
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| { offline::initialize(app.handle()); Ok(()) })
+        .manage(local_ai::LocalAiState::default())
         .manage(AppState::default())
         .manage(transcription::TranscriptionState::default())
         .manage(finder::FinderState::default())
         .manage(projects::ProjectState::default())
         .manage(remarkable::RemarkableState::default())
         .manage(remarkable::sync::SyncState::default())
-        .invoke_handler(tauri::generate_handler![transcription::transcription_update_note, transcription::transcription_progress, transcription::transcription_capabilities, transcription::transcription_create_note, transcription::transcription_models, transcription::transcription_select_model, transcription::transcription_recording, transcription::transcription_save_recording, transcription::transcription_config, transcription::transcription_choose, transcription::transcription_start, transcription::transcription_cancel, transcription::transcription_save, google_search::google_search, google_search::google_search_connected, google_search::google_search_save_key, google_search::google_search_remove_key, research::research_connected, research::research_connect, research::research_disconnect, research::research_models, research::research_ask, finder::pending_finder_files, finder::open_finder_file, document_actions::document_action,remarkable::sync::remarkable_sync_snapshot, remarkable::sync::remarkable_sync_apply, remarkable::sync::remarkable_sync_cancel, remarkable::remarkable_status, remarkable::remarkable_pair, remarkable::remarkable_disconnect, remarkable::remarkable_list, remarkable::remarkable_detail, remarkable::remarkable_preview, pdf_export::save_pdf, browser::open_web_link, updates::update_platform, updates::open_release_page, libraries::list_libraries, libraries::library_themes, libraries::read_library_marp_theme, libraries::read_library_marp_image, libraries::choose_library, libraries::switch_library, libraries::forget_library, libraries::import_legacy_projects, projects::load_projects, projects::save_projects, projects::choose_project_folder, projects::list_project_notes, projects::read_project_note, restore_workspace, choose_workspace, list_workspaces, switch_workspace, forget_workspace, list_known_notes, read_known_note, list_notes, read_note, read_marp_theme, read_asset, save_clipboard_image, save_note, create_note])
+        .invoke_handler(tauri::generate_handler![offline::network_mode, offline::set_network_mode, local_ai::local_ai_models, local_ai::local_ai_download, local_ai::local_ai_import, local_ai::local_ai_remove, local_ai::local_ai_progress, local_ai::local_ai_cancel, local_ai::local_ai_ask, transcription::transcription_update_note, transcription::transcription_progress, transcription::transcription_capabilities, transcription::transcription_create_note, transcription::transcription_models, transcription::transcription_select_model, transcription::transcription_recording, transcription::transcription_save_recording, transcription::transcription_config, transcription::transcription_choose, transcription::transcription_start, transcription::transcription_cancel, transcription::transcription_save, google_search::google_search, google_search::google_search_connected, google_search::google_search_save_key, google_search::google_search_remove_key, research::research_connected, research::research_connect, research::research_disconnect, research::research_models, research::research_ask, finder::pending_finder_files, finder::open_finder_file, document_actions::document_action,remarkable::sync::remarkable_sync_snapshot, remarkable::sync::remarkable_sync_apply, remarkable::sync::remarkable_sync_cancel, remarkable::remarkable_status, remarkable::remarkable_pair, remarkable::remarkable_disconnect, remarkable::remarkable_list, remarkable::remarkable_detail, remarkable::remarkable_preview, pdf_export::save_pdf, browser::open_web_link, updates::update_platform, updates::open_release_page, libraries::list_libraries, libraries::library_themes, libraries::read_library_marp_theme, libraries::read_library_marp_image, libraries::choose_library, libraries::switch_library, libraries::forget_library, libraries::import_legacy_projects, projects::load_projects, projects::save_projects, projects::choose_project_folder, projects::list_project_notes, projects::read_project_note, restore_workspace, choose_workspace, list_workspaces, switch_workspace, forget_workspace, list_known_notes, read_known_note, list_notes, read_note, read_marp_theme, read_asset, save_clipboard_image, save_note, create_note])
         .build(tauri::generate_context!())
         .expect("Could not start NotesDive")
         .run(|app, event| {
@@ -199,6 +203,7 @@ pub fn run() {
             }
             if matches!(event, tauri::RunEvent::Exit) {
                 app.state::<transcription::TranscriptionState>().shutdown();
+                app.state::<local_ai::LocalAiState>().shutdown();
             }
             // Route the native Quit menu through the same save gate as window close.
             if let tauri::RunEvent::ExitRequested { api, .. } = event {

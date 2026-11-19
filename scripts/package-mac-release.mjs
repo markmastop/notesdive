@@ -65,6 +65,10 @@ try {
     image,
   ]);
   execFileSync("codesign", ["--verify", "--deep", "--strict", path.join(mount, "NotesDive.app")]);
+  const bundledRuntime = path.join(mount, "NotesDive.app/Contents/Resources/local-ai/llama-server");
+  execFileSync(bundledRuntime, ["--version"], { stdio: "pipe" });
+  assert.ok((await readFile(path.join(mount, "NotesDive.app/Contents/Resources/local-ai-LICENSE.txt"), "utf8")).includes("llama.cpp"));
+  assert.ok((await readFile(path.join(mount, "NotesDive.app/Contents/Resources/Qwen3-LICENSE.txt"), "utf8")).includes("Apache"));
   const licensePath = path.join(
     mount,
     "NotesDive.app/Contents/Resources/LICENSE.txt",

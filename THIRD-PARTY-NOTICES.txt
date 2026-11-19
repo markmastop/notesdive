@@ -38,3 +38,8 @@ embedding weights. These libraries and weights are not shipped in the NotesDive
 app bundle; they retain their upstream licenses. NotesDive's Python bridge is
 covered by the root MIT license. See docs/local-transcription.md for model
 sources and setup. Original license files should remain with installed models.
+
+Local AI bundles llama.cpp b12532 and its native dependencies. See
+local-ai-LICENSE.txt for license texts and attributions. Optional Qwen3 4B
+and 8B Q4_K_M GGUF weights are downloaded separately from the official Qwen
+repositories and licensed under Apache-2.0; see Qwen3-LICENSE.txt.

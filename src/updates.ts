@@ -69,6 +69,8 @@ export function parseGitHubRelease(value: unknown): Release {
 
 /** Only public release metadata is requested; notes and workspace paths stay local. */
 export class UpdateClient {
+  private controller: AbortController | null = null;
+  cancel() { this.controller?.abort(); }
   private pending: Promise<UpdateResult> | null = null;
   private cache: Cache | null = null;
   private key: string;
@@ -116,6 +118,7 @@ export class UpdateClient {
   }
   private async fetchRelease(): Promise<UpdateResult> {
     const controller = new AbortController();
+    this.controller = controller;
     const timeout = setTimeout(() => controller.abort(), 8000);
     let result: UpdateResult;
     try {
@@ -146,6 +149,7 @@ export class UpdateClient {
       };
     } finally {
       clearTimeout(timeout);
+      this.controller = null;
     }
     this.cache = { ...result, attemptedAt: this.now() };
     try {

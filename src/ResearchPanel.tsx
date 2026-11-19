@@ -5,13 +5,21 @@ import { ResearchWebSearch } from "./ResearchWebSearch";
 import { desktop } from "./api";
 import { renderMarkdown } from "./markdown";
 import { openWebLink } from "./webLinks";
-import { researchApi, researchMarkdown, researchPrompt, researchSource, type ResearchMessage, type ResearchModel, type ResearchSource } from "./research";
+import { localAi, type LocalModel, type LocalProgress } from "./localAi";
+import { networkMode, setNetworkMode } from "./networkMode";
+import { researchApi, researchMarkdown, researchPrompt, researchSource, type ResearchProvider, type ResearchMessage, type ResearchModel, type ResearchSource } from "./research";
 
-type Turn = { question: string; content: string; model: string; truncated: boolean; sources: ResearchSource[]; date: Date };
+type Turn = { provider: ResearchProvider; question: string; content: string; model: string; truncated: boolean; sources: ResearchSource[]; date: Date };
 export function ResearchPanel({ noteId, noteName, noteText, disabled, append, close }: {
   noteId: string | null; noteName: string | null; noteText: string; disabled: boolean;
   append: (markdown: string) => boolean; close: () => void;
 }) {
+  const [provider, setProvider] = useState<ResearchProvider>("local");
+  const local = provider === "local";
+  const [ready, setReady] = useState(false);
+  const [localModels, setLocalModels] = useState<LocalModel[]>([]);
+  const [progress, setProgress] = useState<LocalProgress | null>(null);
+  const [stopping, setStopping] = useState(false);
   const [connected, setConnected] = useState(false);
   const [checking, setChecking] = useState(true);
   const [settings, setSettings] = useState(false);
@@ -35,6 +43,7 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
   const [elapsed, setElapsed] = useState(0);
   const latestAnswer = useRef<HTMLElement>(null);
   const requestStatus = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (busy && local) requestStatus.current?.scrollIntoView({ block: "nearest" }); }, [busy, local]);
   useEffect(() => {
     if (!asking) return;
     setElapsed(0);
@@ -52,24 +61,67 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
   const active = useRef(true);
   // Keep the conversation across navigation; ignore completions after the app unmounts.
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const modelRequest = useRef(0);
   const refreshModels = async () => {
+    const request = ++modelRequest.current;
     setLoadingModels(true);
     try {
-      const available = await researchApi.models();
-      if (!active.current) return;
+      const downloaded = local ? await localAi.models() : [];
+      const available = local ? downloaded.filter((m) => m.installed && m.runtime) : await researchApi.models();
+      if (!active.current || request !== modelRequest.current) return;
+      setLocalModels(downloaded);
       setModels(available);
       setModel((previous) => available.some((m) => m.id === previous) ? previous : available[0]?.id ?? "");
-    } catch (e) { if (active.current) setError(String(e)); }
-    finally { if (active.current) setLoadingModels(false); }
+    } catch (e) { if (active.current && request === modelRequest.current) setError(String(e)); }
+    finally { if (active.current && request === modelRequest.current) setLoadingModels(false); }
   };
   useEffect(() => {
     if (!desktop) { setChecking(false); return; }
-    void researchApi.connected().then((value) => {
-      if (active.current) { setConnected(value); setSettings(!value); }
-    }).catch((e) => { if (active.current) setError(String(e)); })
-      .finally(() => { if (active.current) setChecking(false); });
-    void refreshModels();
+    void networkMode().then((value) => { if (active.current) { setProvider(value ? "local" : "openrouter"); setReady(true); } })
+      .catch((e) => { if (active.current) { setError(String(e)); setChecking(false); } });
   }, []);
+  useEffect(() => {
+    if (!ready) return;
+    let current = true;
+    setChecking(true);
+    if (local) { setConnected(false); setChecking(false); }
+    else void researchApi.connected().then((value) => {
+      if (current && active.current) { setConnected(value); setSettings(!value); }
+    }).catch((e) => { if (current && active.current) setError(String(e)); })
+      .finally(() => { if (current && active.current) setChecking(false); });
+    void refreshModels();
+    return () => { current = false; modelRequest.current++; };
+  }, [provider, ready]);
+  useEffect(() => {
+    if (!local || !busy) return;
+    let current = true;
+    const poll = () => { void localAi.progress().then((p) => { if (current && p.phase) setProgress(p); }).catch(() => {}); };
+    poll(); const timer = window.setInterval(poll, 300);
+    return () => { current = false; clearInterval(timer); };
+  }, [local, busy]);
+  const changeProvider = async (next: ResearchProvider) => {
+    setBusy(true); setError("");
+    try {
+      await setNetworkMode(next === "local");
+      setProvider(next); setModels([]); setModel(""); setLocalModels([]);
+      setMessages([]); setTurns([]); setSources([]); setSourceTitle(""); setSourceUrl(""); setSourceExcerpt("");
+      setIncludeNote(false); setApiKey(""); setNotice(""); setProgress(null);
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  };
+  const manageModel = async (action: "download" | "import" | "remove", id: string) => {
+    setBusy(true); setProgress(null); setError(""); setNotice(""); setStopping(false);
+    try {
+      const result = await localAi[action](id);
+      setNotice(result === false ? "Import cancelled." : action === "remove" ? "Local model removed." : "Qwen is ready for offline use.");
+      await refreshModels();
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); setProgress(null); setStopping(false); }
+  };
+  const stop = async () => {
+    setStopping(true);
+    try { await localAi.cancel(); } catch (e) { setError(String(e)); setStopping(false); }
+  };
   const connection = async (remove = false) => {
     setBusy(true); setError(""); setNotice("");
     try {
@@ -89,40 +141,56 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
     const submitted = question.trim();
     const sentSources = [...new Map([...turns.flatMap((turn) => turn.sources), ...sources].map((source) => [source.url, { ...source }])).values()];
     const history: ResearchMessage[] = [...messages, { role: "user", content: researchPrompt(submitted, sources, includeNote && noteId ? noteText : undefined) }];
-    setBusy(true); setAsking(true);
+    setBusy(true); setAsking(true); setProgress(null); setStopping(false);
     try {
-      const result = await researchApi.ask(model, history);
+      const result = await researchApi.ask(model, history, provider);
       if (!active.current) return;
       setMessages([...history, { role: "assistant", content: result.content }]);
-      setTurns((previous) => [...previous, { question: submitted, ...result, sources: sentSources, date: new Date() }]);
+      setTurns((previous) => [...previous, { question: submitted, provider, ...result, sources: sentSources, date: new Date() }]);
       setQuestion("");
     } catch (e) { if (active.current) setError(String(e)); }
-    finally { if (active.current) { setBusy(false); setAsking(false); } }
+    finally { if (active.current) { setBusy(false); setAsking(false); setProgress(null); setStopping(false); } }
   };
   return <aside className="research-panel" aria-label="Research assistant">
-    <header className="research-heading"><div><strong>Research</strong><small>OpenRouter · free models only</small></div>
-      <button className="icon-button" aria-label="OpenRouter settings" aria-expanded={settings} onClick={() => setSettings(!settings)}><Settings size={16} /></button>
+    <header className="research-heading"><div><strong>Research</strong><small>{local ? "Local Qwen · offline" : "OpenRouter · free models only"}</small></div>
+      <button className="icon-button" aria-label={local ? "Local AI settings" : "OpenRouter settings"} aria-expanded={settings} onClick={() => setSettings(!settings)}><Settings size={16} /></button>
       <button className="icon-button" aria-label="Close research" onClick={close}><X size={16} /></button>
     </header>
     <div className="research-scroll">
-      <p className="research-hint">Search the web or ask OpenRouter, then add what you want to keep.</p>
-      <details><summary>About this conversation</summary><p className="research-hint">Only text you explicitly submit is sent to OpenRouter. Follow-ups include previous questions, answers and context until you start a new conversation. The conversation stays available when you close the panel or switch screens. It is cleared when you start a new conversation or quit NotesDive.</p></details>
+      <p className="research-hint">{local ? "Qwen runs inside NotesDive. Your questions and note context stay on this computer." : "Search the web or ask OpenRouter, then add what you want to keep."}</p>
+      <details><summary>About this conversation</summary><p className="research-hint">Only text you explicitly submit is sent to {local ? "the model on this computer" : "OpenRouter"}. Follow-ups include previous questions, answers and context until you start a new conversation. The conversation stays available when you close the panel or switch screens. It is cleared when you start a new conversation or quit NotesDive.</p></details>
       {!desktop && <p role="status">Research is available in the NotesDive desktop app.</p>}
       {checking && <p role="status">Checking connection…</p>}
-      {settings && <section className="research-settings" aria-label="OpenRouter connection">
+      <label>AI provider<select aria-label="AI provider" value={provider} disabled={busy || !desktop || !ready} onChange={(e) => void changeProvider(e.target.value as ResearchProvider)}>
+        <option value="local">On this computer · Qwen</option><option value="openrouter">Online · OpenRouter</option>
+      </select></label>
+      <small>{local ? "Local mode blocks cloud AI, web search, reMarkable cloud requests and update checks. Model downloads below use the internet only when you choose Download." : "Online mode enables cloud connections. Only explicitly submitted note context is sent to OpenRouter."} Switching provider clears this conversation and supplied sources.</small>
+      {local && (settings || !models.length) && <section className="research-settings" aria-label="Local Qwen models">
+        <h3>Qwen models</h3><p>Download once, then use offline. No account, API key or separate app required. You can also import the matching official Q4_K_M GGUF file.</p>
+        {localModels.map((m) => <div className="local-model" key={m.id}>
+          <strong>{m.name}</strong><small>{(m.bytes / 1e9).toFixed(1)} GB · {m.memory}</small>
+          {!m.runtime && <small role="alert">Bundled AI requires a complete NotesDive build for macOS Apple Silicon.</small>}
+          <div className="research-actions">
+            {m.installed ? <><span>Installed</span><button className="quiet-button" disabled={busy} onClick={() => void manageModel("remove", m.id)}>Remove {m.name.split(" · ")[0]}</button></> : <>
+              <button className="quiet-button" disabled={busy || !m.runtime} onClick={() => void manageModel("download", m.id)}>Download {m.name.split(" · ")[0]}</button>
+              <button className="quiet-button" disabled={busy || !m.runtime} onClick={() => void manageModel("import", m.id)}>Import {m.name.split(" · ")[0]}</button></>}
+          </div>
+        </div>)}
+      </section>}
+      {settings && !local && <section className="research-settings" aria-label="OpenRouter connection">
         <label>OpenRouter API key<input aria-label="OpenRouter API key" type="password" autoComplete="off" value={apiKey} disabled={busy || !desktop} onChange={(e) => setApiKey(e.target.value)} /></label>
         <div className="research-actions"><button className="quiet-button" disabled={busy || !desktop || !apiKey.trim()} onClick={() => void connection()}>Connect</button>
           {connected && <button className="quiet-button" disabled={busy} onClick={() => void connection(true)}>Disconnect</button>}</div>
         <small>Your key is stored in the system keychain. Free model availability and request limits vary.</small>
       </section>}
       <p className="research-target">{noteName ? <>Current note: <strong>{noteName}</strong></> : "Open a Markdown note to use its context or append an answer. You can ask questions from any screen."}</p>
-      <ResearchWebSearch question={question} disabled={disabled} append={append} />
+      {!local && <ResearchWebSearch question={question} disabled={disabled} append={append} />}
       <section className="research-step"><h3>1. Ask</h3>
-        <label>Free model<select aria-label="Free research model" value={model} disabled={busy || loadingModels || !models.length} onChange={(e) => setModel(e.target.value)}>
-          {!models.length && <option value="">{loadingModels ? "Loading free models…" : "No models loaded"}</option>}
+        <label>{local ? "Local model" : "Free model"}<select aria-label={local ? "Local research model" : "Free research model"} value={model} disabled={busy || loadingModels || !models.length} onChange={(e) => setModel(e.target.value)}>
+          {!models.length && <option value="">{loadingModels ? local ? "Loading local models…" : "Loading free models…" : "No models loaded"}</option>}
           {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </select></label>
-        <button className="quiet-button" disabled={busy || loadingModels || !desktop} onClick={() => { setError(""); void refreshModels(); }}>Refresh free models</button>
+        <button className="quiet-button" disabled={busy || loadingModels || !desktop} onClick={() => { setError(""); void refreshModels(); }}>{local ? "Refresh local models" : "Refresh free models"}</button>
         <label>Question<textarea aria-label="Research question" placeholder="What would you like to find out?" rows={3} maxLength={16000} value={question} disabled={busy} onChange={(e) => setQuestion(e.target.value)} /></label>
         <label className="research-checkbox"><input type="checkbox" checked={includeNote && !!noteId} disabled={busy || !noteId} onChange={(e) => setIncludeNote(e.target.checked)} />Include this note as context</label>
         {includeNote && noteId && <small>The full current note will be sent with your next question.</small>}
@@ -137,21 +205,28 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
             catch (e) { setError(String(e)); }
           }}>Add source</button>
         </details>
-        <div className="research-actions"><button className="quiet-button research-ask" disabled={!desktop || checking || !connected || !model || busy || !question.trim() || messages.length >= 12} onClick={() => void ask()}>{busy ? <LoaderCircle size={14} className="spin" /> : <Search size={14} />}{busy ? "Working…" : turns.length ? "Ask follow-up" : "Ask OpenRouter"}</button>
-          <button className="quiet-button" disabled={!desktop || !question.trim()} onClick={() => void invoke("open_web_link", { url: `https://www.google.com/search?q=${encodeURIComponent(question.trim())}` }).catch(() => setError("Could not open Google in your browser."))}>Google ↗</button></div>
+        <div className="research-actions"><button className="quiet-button research-ask" disabled={!desktop || checking || (!local && !connected) || !model || busy || !question.trim() || messages.length >= 12} onClick={() => void ask()}>{busy ? <LoaderCircle size={14} className="spin" /> : <Search size={14} />}{busy ? "Working…" : turns.length ? "Ask follow-up" : local ? "Ask local Qwen" : "Ask OpenRouter"}</button>
+          {!local && <button className="quiet-button" disabled={!desktop || !question.trim()} onClick={() => void invoke("open_web_link", { url: `https://www.google.com/search?q=${encodeURIComponent(question.trim())}` }).catch(() => setError("Could not open Google in your browser."))}>Google ↗</button>}
+          {local && busy && <button className="quiet-button" disabled={stopping} onClick={() => void stop()}>{stopping ? "Stopping…" : "Stop local AI"}</button>}</div>
         <div ref={requestStatus} className="research-request-status" aria-live="polite">
-          {asking && <p role="status">Waiting for OpenRouter · {elapsed}s elapsed. Your question has been submitted; the model has not returned an answer yet.</p>}
-          {asking && elapsed >= 20 && <p className="research-hint">This free model is taking longer to respond. A result or error will appear here; you do not need to submit the question again.</p>}
+          {asking && <p role="status">Waiting for {local ? "local Qwen" : "OpenRouter"} · {elapsed}s elapsed. Your question has been submitted; the answer will appear here.</p>}
+          {asking && elapsed >= 20 && <p className="research-hint">This model is taking longer to respond. A result or error will appear here; you do not need to submit the question again.</p>}
+          {local && progress && busy && <div className="local-ai-progress" role="status">
+            <p>{({ connecting: "Connecting to model download", downloading: "Downloading Qwen", importing: "Importing Qwen", verifying: "Verifying model", loading: "Loading Qwen", generating: "Generating locally" } as Record<string, string>)[progress.phase] ?? progress.phase}
+              {progress.total > 0 && ` · ${(progress.received / 1e9).toFixed(2)} / ${(progress.total / 1e9).toFixed(2)} GB`}</p>
+            {progress.total > 0 && <progress aria-label="Model download progress" value={progress.received} max={progress.total} />}
+            {progress.content && <div className="markdown-preview research-answer" dangerouslySetInnerHTML={{ __html: renderMarkdown(progress.content) }} />}
+          </div>}
           {error && <p className="research-error" role="alert">{error}</p>}
           {notice && <p className="research-notice" role="status">{notice}</p>}
         </div>
       </section>
       {!!turns.length && <section className="research-step"><h3>2. Review and add</h3><p className="research-hint">Review claims and links before use. Edit an answer to select the portion you want to keep.</p>
         {turns.map((turn, i) => <article className="research-turn" key={i} ref={i === turns.length - 1 ? latestAnswer : undefined}><h4>{turn.question}</h4>
-          {turn.truncated && <p className="research-hint" role="status">Partial answer: the model reached its output limit. You can keep this text or ask it to continue.</p>}
+          {turn.truncated && <p className="research-hint" role="status">Partial answer: generation stopped or reached its output limit. You can keep this text or ask it to continue.</p>}
           <div className="markdown-preview research-answer" onClickCapture={(e) => openWebLink(e, setError)} dangerouslySetInnerHTML={{ __html: renderMarkdown(turn.content) }} />
           <details><summary>Edit text to insert</summary><textarea aria-label={`Edit research answer ${i + 1}`} rows={8} disabled={busy} value={turn.content} onChange={(e) => setTurns((previous) => previous.map((t, index) => index === i ? { ...t, content: e.target.value } : t))} /></details>
-          <button className="quiet-button" disabled={disabled || busy || !turn.content.trim()} title={noteName ? `Append to ${noteName}` : "Open a Markdown note first"} onClick={() => { if (append(researchMarkdown(turn.content, turn.model, turn.sources, turn.date, turn.truncated))) setNotice(`Added to ${noteName}.`); else setError("Open an editable Markdown note before adding this answer."); }}>Append answer + sources to note</button>
+          <button className="quiet-button" disabled={disabled || busy || !turn.content.trim()} title={noteName ? `Append to ${noteName}` : "Open a Markdown note first"} onClick={() => { if (append(researchMarkdown(turn.content, turn.model, turn.sources, turn.date, turn.truncated, turn.provider))) setNotice(`Added to ${noteName}.`); else setError("Open an editable Markdown note before adding this answer."); }}>Append answer + sources to note</button>
           <small>{turn.model} · {turn.sources.length} supplied sources</small>
         </article>)}
         <button className="quiet-button" disabled={busy} onClick={() => { setMessages([]); setTurns([]); setNotice(""); setError(""); }}>New conversation</button>

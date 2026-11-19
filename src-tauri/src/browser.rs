@@ -11,6 +11,7 @@ fn web_url(value: &str) -> Result<String, String> {
 
 // Pass a validated URL as one argument, never as a shell command.
 pub async fn open_url(value: String) -> Result<(), String> {
+    crate::offline::require_cloud()?;
     let url = web_url(&value)?;
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(target_os = "macos")]
