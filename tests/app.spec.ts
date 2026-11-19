@@ -4801,3 +4801,59 @@ test("local document changes cancel old answers and start with fresh document co
   expect(next.messages[0].content).toContain("Less noise. More focus.");
   expect(next.messages[0].content).not.toContain("A little room to think");
 });
+
+test("Marp embedded theme fonts load offline in previews and fullscreen and are cleaned up", async ({ page }) => {
+  const { marpFontFixture } = await import("./marpFontFixture");
+  const font = marpFontFixture();
+  const requests: string[] = [];
+  page.on("request", (request) => { if (request.url().startsWith("https://example.com/")) requests.push(request.url()); });
+  await page.goto("/");
+  await createLibrary(page, "Work");
+  await page.evaluate((font) => {
+    const app = (window as any).__test;
+    app.libraryFiles["/test/libraries/Work"] = {
+      "themes/workshop.css": `/* @theme workshop */ @import "default"; @import url("https://example.com/fonts.css"); @font-face { font-family: EmbeddedDemo; src: url("https://example.com/font.woff"), url("${font}"); } section h1 { font-family: EmbeddedDemo, monospace; }`,
+    };
+    app.external("Embedded fonts.md", "---\nmarp: true\ntheme: workshop\n---\n# Embedded font");
+  }, font);
+  await page.getByRole("button", { name: "All files", exact: true }).click();
+  await page.getByRole("button", { name: "Embedded fonts", exact: true }).click();
+  const viewer = page.getByLabel("Marp slide viewer");
+  await expect(viewer.getByRole("heading", { name: "Embedded font" })).toHaveCSS("font-family", /EmbeddedDemo/);
+  await expect.poll(() => page.evaluate(async () => (await document.fonts.load('32px EmbeddedDemo')).length)).toBe(1);
+  await expect(page.locator(".marp-theme-status")).toHaveCount(0);
+  await viewer.getByRole("button", { name: "Start presentation" }).click();
+  const presentation = page.getByRole("dialog", { name: "Presentation", exact: true });
+  await expect(presentation.getByRole("heading", { name: "Embedded font" })).toHaveCSS("font-family", /EmbeddedDemo/);
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => {
+    const original = document.createElement;
+    document.createElement = new Proxy(original, {
+      apply(target, receiver, args) {
+        const element = Reflect.apply(target, receiver, args);
+        if (element instanceof HTMLIFrameElement) element.addEventListener("load", () => {
+          const fonts = element.contentDocument?.fonts;
+          const observer = new MutationObserver(() => {
+            const faces = fonts ? Array.from(fonts) : [];
+            if (faces.some((font) => font.family === "EmbeddedDemo")) {
+              (window as any).__marpPdfFonts = faces;
+              observer.disconnect();
+            }
+          });
+          if (element.contentDocument) observer.observe(element.contentDocument.head, { childList: true });
+        });
+        return element;
+      },
+    });
+    (window as any).__restoreMarpFontTest = () => { document.createElement = original; };
+  });
+  await page.getByRole("button", { name: "Export PDF", exact: true }).click();
+  const pdf = await exportedPdf(page);
+  expect(pdf.pages).toHaveLength(1);
+  expect(await page.evaluate(() => ((window as any).__marpPdfFonts as FontFace[]).filter((font) => font.status === "loaded").map((font) => font.family))).toContain("EmbeddedDemo");
+  await page.evaluate(() => (window as any).__restoreMarpFontTest());
+  await page.evaluate(() => { (window as any).__test.libraryFiles["/test/libraries/Work"]["themes/workshop.css"] = '/* @theme workshop */ @import "default";'; });
+  await viewer.getByRole("button", { name: "Reload presentation theme" }).click();
+  await expect.poll(() => page.evaluate(async () => (await document.fonts.load('32px EmbeddedDemo')).length)).toBe(0);
+  expect(requests).toEqual([]);
+});

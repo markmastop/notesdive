@@ -100,3 +100,11 @@ it("maps editable slide ranges to original CRLF source without splitting code or
   const { from, to } = rendered.sources[1];
   expect(text.slice(0, from) + "# Edited\r\n" + text.slice(to)).toBe(header + first + "---\r\n# Edited\r\n");
 });
+
+it("only permits bounded embedded WOFF fonts inside font-face sources", () => {
+  const valid = "data:font/woff2;base64,d09GMg==";
+  for (const source of ["data:font/woff2;base64,%%%", "data:text/html;base64,AAAA", "data:font/ttf;base64,AAAA", "font.woff2", "https://example.com/font.woff2", "data:font/woff2;base64," + "AAAA".repeat(1024 * 1024)]) {
+    expect(safeMarpCss(`@font-face { font-family: Demo; src: url("${source}"); }`)).not.toContain("@font-face");
+  }
+  expect(safeMarpCss(`section { background: url("${valid}"); }`)).not.toContain(valid);
+});

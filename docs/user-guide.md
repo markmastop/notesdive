@@ -130,6 +130,13 @@ file through scoped local readers. They must stay inside that `themes/` folder.
 The loader supports up to 32 distinct images and 32 MiB of encoded image data;
 missing or oversized images show a warning. Reloading a theme reloads its images.
 
+Themes may embed WOFF or WOFF2 fonts in `@font-face` using base64 data URLs
+(`font/woff`, `font/woff2`, or legacy WOFF MIME types), up to 4 MiB per URL
+within the 16 MiB CSS limit. These fonts work offline in slide previews,
+presentations and PDF export. Local font files, `local()` font sources and remote
+font imports are not loaded; embed the font data in the theme instead. Embedded
+fonts are excluded from the image count and missing-image warnings.
+
 Slide CSS is isolated from the application. Remote images, fonts and stylesheet
 imports are not fetched. Inline Markdown images and ordinary slide background
 images resolve through the existing workspace-scoped local image reader. Theme

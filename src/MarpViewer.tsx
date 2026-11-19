@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Grid2X2, NotebookPen, PanelTop, Presentation
 import { insertMarpSlide, removeMarpSlide, moveMarpSlide, type SlideChange } from "./marpSlideEdits";
 import { Editor } from "./Editor";
 import { renderMarp, type MarpDeck } from "./marp";
-import { localMarpBackground } from "./marpStyles";
+import { localMarpBackground, marpFontCss } from "./marpStyles";
 import { renderMarkdown } from "./markdown";
 import { openWebLink } from "./webLinks";
 import { localImageData, showLocalImages } from "./localImages";
@@ -109,6 +109,15 @@ export function MarpViewer({ text, folder, notePath, library, index, onNavigate:
   const restorePresentationFocus = useCallback(() => presentationButton.current?.focus(), []);
   const notesContent = useRef<HTMLDivElement>(null);
   const deck = rendered.deck;
+  useEffect(() => {
+    // Browsers do not reliably register @font-face inside a shadow root.
+    const css = deck ? marpFontCss(deck.css) : "";
+    if (!css) return;
+    const style = document.createElement("style");
+    style.textContent = css;
+    document.head.append(style);
+    return () => style.remove();
+  }, [deck?.css]);
   const count = deck?.slides.length || 0;
   const current = Math.min(index, Math.max(0, count - 1));
   const notes = deck?.slides[current]?.notes || [];

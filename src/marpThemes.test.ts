@@ -115,3 +115,19 @@ it("validates large embedded images without overflowing the regular expression s
   expect(loaded.images.has(source)).toBe(true);
   expect(loaded.warning).toBe("");
 });
+
+it("retains embedded WOFF fonts across both sanitization passes without treating them as images", async () => {
+  for (const mime of ["font/woff2", "font/woff", "application/font-woff", "application/x-font-woff"]) {
+    const font = `data:${mime};base64,d09GMg==`;
+    const css = `/* @theme demo */ @font-face { font-family: Demo; font-weight: 100 900; src: local("Demo"), url("https://example.com/font.woff2"), url("${font}") format("woff2"); } section { font-family: Demo; background: url("data:image/png;base64,AAAA"); }`;
+    const loaded = await loadMarpTheme("/notes", "Slides.md", "demo", null, async () => css);
+    expect(loaded.warning).toBe("");
+    expect(loaded.images.size).toBe(1);
+    const result = renderMarp('---\nmarp: true\ntheme: demo\n---\n# Fonts', loaded.css, loaded.images);
+    expect(result.css).toContain("@font-face");
+    expect(result.css).toContain(font);
+    expect(result.css).toMatch(/font-weight:\s*100 900/);
+    expect(result.css).not.toContain("https://example.com/font");
+    expect(result.css).not.toContain('local("Demo")');
+  }
+});

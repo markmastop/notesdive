@@ -46,7 +46,7 @@ export async function exportMarpPdf(options: {
   frame.tabIndex = -1;
   frame.style.cssText = `position:fixed;left:-100000px;top:0;width:${deck.width}px;height:${deck.height}px;border:0;pointer-events:none`;
   // No document code or external resources are allowed into the export frame.
-  frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'"></head><body></body></html>';
+  frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; font-src data:; style-src \'unsafe-inline\'"></head><body></body></html>';
   const content: Content[] = [];
   let total = 0;
   const read = async (source: string) => {
@@ -63,6 +63,8 @@ export async function exportMarpPdf(options: {
     const style = doc.createElement("style");
     style.textContent = `${deck.css}\nhtml,body{margin:0;padding:0;background:white}div.marpit{width:${deck.width}px;height:${deck.height}px}.image-placeholder{border:1px dashed currentColor;padding:.25em .5em;font-size:.6em;opacity:.7}`;
     doc.head.append(style);
+    // An offscreen WebKit frame may defer font discovery until after capture.
+    await Promise.all(Array.from(doc.fonts, (font) => font.load()));
     const surface = doc.createElement("div");
     surface.className = "marpit";
     doc.body.append(surface);
