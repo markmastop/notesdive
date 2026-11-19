@@ -157,8 +157,14 @@ fn transcribe(config: &Config, audio: &Path, language: &str, job: &Job) -> Resul
     run(Command::new(&config.ffmpeg).args(["-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file,pipe", "-i"]).arg(&audio)
         .args(["-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"]).arg(&wav), job, "Audio conversion", temp.path())?;
     let output = temp.path().join("transcript");
-    run(Command::new(&config.whisper).arg("-m").arg(&config.model).arg("-f").arg(&wav)
-        .args(["-l", language, "-otxt", "-of"]).arg(&output), job, "whisper.cpp", temp.path())?;
+    let mut command = Command::new(&config.whisper);
+    command.arg("-m").arg(&config.model).arg("-f").arg(&wav).args(["-l", language, "-mc", "0", "-sns"]);
+    // Reset context between windows and exclude silence when a local VAD model is available.
+    // This prevents a bad segment from seeding repetition throughout a long recording.
+    let vad = Path::new(&config.model).parent().unwrap_or(Path::new("")).join("ggml-silero-v6.2.0.bin");
+    if vad.is_file() { command.arg("--vad").arg("--vad-model").arg(vad).args(["--vad-max-speech-duration-s", "30"]); }
+    command.args(["-otxt", "-of"]).arg(&output);
+    run(&mut command, job, "whisper.cpp", temp.path())?;
     if job.cancel.load(Ordering::Relaxed) { return Err("Transcription cancelled.".into()); }
     let text = fs::read_to_string(output.with_extension("txt")).map_err(|e| format!("Could not read transcript: {e}"))?;
     if text.trim().is_empty() { return Err("No speech was found. Check the recording and selected language/model.".into()); }
@@ -274,5 +280,76 @@ mod tests {
         let worker = std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(150)); signal.stop(); });
         assert!(run(Command::new("/bin/sleep").arg("20"), &cancel, "sleep", temp.path()).unwrap_err().contains("cancelled"));
         worker.join().unwrap();
+    }
+}
+
+fn create_transcript(root: &Path, directory: &str, source: &str, markdown: &str) -> Result<crate::files::Note> {
+    let name = source.rsplit(['/', '\\']).next().unwrap_or("Recording");
+    let stem = name.rsplit_once('.').map(|(stem, _)| stem).unwrap_or(name);
+    let safe: String = stem.chars().take(120).map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c }).collect();
+    let safe = safe.trim_matches([' ', '.']);
+    let safe = if safe.is_empty() { "Recording" } else { safe };
+    for number in 1..=1000 {
+        let suffix = if number == 1 { String::new() } else { format!(" ({number})") };
+        let filename = format!("{safe} - transcript{suffix}.md");
+        let relative = if directory.is_empty() { filename } else { format!("{directory}/{filename}") };
+        match crate::files::create(root, &relative, markdown) {
+            Ok(note) => return Ok(note),
+            Err(_) if root.join(&relative).symlink_metadata().is_ok() => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err("Too many transcripts with this name. Rename the recording or choose another folder.".into())
+}
+#[tauri::command]
+pub async fn transcription_create_note(app: tauri::AppHandle, folder: String, directory: String, source: String, markdown: String) -> Result<crate::files::Note> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = super::known_root(&app, &folder)?;
+        create_transcript(&root, &directory, &source, &markdown)
+    }).await.map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub fn transcription_models(app: tauri::AppHandle) -> Result<Vec<String>> {
+    let config = transcription_config(app.clone())?;
+    let mut models = vec![];
+    if !config.model.is_empty() { models.push(config.model); }
+    let dir = config_path(&app)?.parent().ok_or("Invalid settings folder")?.join("models");
+    if dir.is_dir() {
+        for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            if path.is_file() && !path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("ggml-silero-")) && path.extension().is_some_and(|ext| ext == "bin") { models.push(path.to_string_lossy().into_owned()); }
+        }
+    }
+    models.sort(); models.dedup();
+    Ok(models)
+}
+#[tauri::command]
+pub fn transcription_select_model(app: tauri::AppHandle, model: String) -> Result<Config> {
+    if !transcription_models(app.clone())?.contains(&model) { return Err("Choose an installed model or browse for a GGML model file.".into()); }
+    let mut config = transcription_config(app.clone())?;
+    config.model = model;
+    let path = config_path(&app)?;
+    let mut temp = tempfile::NamedTempFile::new_in(path.parent().ok_or("Invalid settings folder")?).map_err(|e| e.to_string())?;
+    serde_json::to_writer(&mut temp, &config).map_err(|e| e.to_string())?;
+    temp.as_file().sync_all().map_err(|e| e.to_string())?;
+    temp.persist(path).map_err(|e| e.to_string())?;
+    Ok(config)
+}
+
+#[cfg(test)]
+mod destination_tests {
+    use super::*;
+    #[test]
+    fn creates_transcripts_in_the_selected_subfolder_without_overwrites_or_escape() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        fs::create_dir(root.join("Meetings")).unwrap();
+        let first = create_transcript(&root, "Meetings", "/audio/Team: review.mp3", "# First").unwrap();
+        assert_eq!(first.path, "Meetings/Team_ review - transcript.md");
+        let second = create_transcript(&root, "Meetings", "/audio/Team: review.mp3", "# Second").unwrap();
+        assert_eq!(second.path, "Meetings/Team_ review - transcript (2).md");
+        assert_eq!(fs::read_to_string(root.join(first.path)).unwrap(), "# First");
+        assert!(create_transcript(&root, "../escape", "audio.mp3", "text").is_err());
+        assert!(create_transcript(&root, "missing", "audio.mp3", "text").is_err());
     }
 }

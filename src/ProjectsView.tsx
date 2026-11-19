@@ -11,6 +11,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { compareTodoUrgency } from "./todos";
 import { TodoMetadata } from "./TodoMetadata";
 import {
+  AudioLines,
   Archive,
   FolderKanban,
   FolderOpen,
@@ -52,6 +53,8 @@ export function ProjectsView({
   choose,
   open,
   create,
+  transcribe,
+  transcriptionBusy,
   addItem,
   toggle,
   onEditing,
@@ -73,6 +76,8 @@ export function ProjectsView({
   choose: () => Promise<Folder | null>;
   open: (folder: string, path: string, page?: number) => void;
   create: (folder: string, prefix?: string) => void;
+  transcribe: (folder: string, directory: string, label: string) => void;
+  transcriptionBusy: boolean;
   addItem: (folder: string, kind: "task" | "link", text: string, url: string) => Promise<boolean>;
   toggle: (task: ProjectTodo) => Promise<boolean>;
 }) {
@@ -573,6 +578,7 @@ export function ProjectsView({
                 </label>
                 <div className="project-quick-actions" role="group" aria-label="Create project items">
                   <button className="icon-button" title="New note in selected folder" aria-label="New project note" disabled={locked || !canCreateNote} onClick={createNote}><FilePlus2 size={17} /></button>
+                  <button className="icon-button" title="Transcribe audio into selected folder" aria-label="Transcribe into selected folder" disabled={locked || transcriptionBusy || !canCreateNote || filter === "remarkable"} onClick={() => transcribe(noteFolder, notePrefix, `${folderLabel(noteFolder)}${notePrefix ? `/${notePrefix}` : ""}`)}><AudioLines size={17} /></button>
                   <button className="icon-button" title="New todo in TODO.md" aria-label="New todo" disabled={locked || !project.folders.includes(newFolder)} onClick={() => startAdding("task")}><ListTodo size={17} /></button>
                   <button className="icon-button" title="New link in LINKS.md" aria-label="New link" disabled={locked || !project.folders.includes(newFolder)} onClick={() => startAdding("link")}><Link2 size={17} /></button>
                 </div>

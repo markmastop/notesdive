@@ -2955,3 +2955,7 @@ button svg {
 .transcription-result label { display: block; margin-bottom: 8px; font-size: 12px; overflow-wrap: anywhere; }
 .transcription-result textarea { width: 100%; min-height: 220px; resize: vertical; border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: white; color: inherit; font-family: inherit; font-size: 13px; line-height: 1.7; }
 .transcription-dialog .transcription-footnote { font-size: 11px; margin-bottom: 0; }
+.transcription-destination { padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: #f4f0e8; }
+.transcription-destination strong { color: #3b3733; }
+.transcription-model { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 12px; }
+.transcription-model select { max-width: 100%; padding: 7px; border: 1px solid var(--border); border-radius: 6px; background: white; }

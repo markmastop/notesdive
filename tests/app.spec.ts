@@ -66,7 +66,7 @@ test.beforeEach(async ({ page }) => {
         { id: "inbox", parent: "", name: "Quick sheets", isFolder: false, modified: null, pinned: false },
       ],
     };
-    const transcription = { configured: true, cancelled: false, paused: false, fail: false, finish: null as null | (() => void), requests: [] as any[], saved: "", recording: "", recordingSaved: false };
+    const transcription = { configured: true, cancelled: false, paused: false, fail: false, finish: null as null | (() => void), requests: [] as any[], saved: "", recording: "", recordingSaved: false, model: "/local/ggml-small.bin", created: [] as any[], saveFail: false };
     const research = { content: "A useful **research answer** with [a source](https://example.com/evidence).", truncated: false, connected: false, requests: [] as any[], fail: false, paused: false, finish: null as null | (() => void) };
     let id = 0;
     const callbacks: Record<number, (event: unknown) => void> = {};
@@ -149,7 +149,19 @@ test.beforeEach(async ({ page }) => {
               { title: "Invalid link", url: "javascript:alert(1)", excerpt: "" },
             ];
           }
-          if (command === "transcription_config") return { whisper: "/local/whisper-cli", ffmpeg: "/local/ffmpeg", model: transcription.configured ? "/local/ggml-small.bin" : "" };
+          if (command === "transcription_config") return { whisper: "/local/whisper-cli", ffmpeg: "/local/ffmpeg", model: transcription.configured ? transcription.model : "" };
+          if (command === "transcription_models") return ["/local/ggml-small.bin", "/local/ggml-large-v3.bin"];
+          if (command === "transcription_select_model") { transcription.model = String(args.model); return { whisper: "/local/whisper-cli", ffmpeg: "/local/ffmpeg", model: transcription.model }; }
+          if (command === "transcription_create_note") {
+            if (transcription.saveFail) throw "The destination folder is unavailable.";
+            transcription.created.push(args);
+            const source = disk(String(args.folder));
+            const prefix = args.directory ? `${args.directory}/` : "";
+            let path = `${prefix}Team meeting - transcript.md`; let number = 1;
+            while (path in source) path = `${prefix}Team meeting - transcript (${++number}).md`;
+            source[path] = String(args.markdown);
+            return { path, content: args.markdown, revision: args.markdown };
+          }
           if (command === "transcription_choose") { if (args.kind === "model") transcription.configured = true; return args.kind === "audio" ? "/recordings/Team meeting.m4a" : "/local/ggml-small.bin"; }
           if (command === "transcription_recording") { transcription.recording = String(args.data); return "/temp/microphone.webm"; }
           if (command === "transcription_save_recording") { transcription.recordingSaved = true; return "/saved/recording.webm"; }
@@ -4514,4 +4526,55 @@ test("closing transcription while microphone permission is pending prevents late
   await page.evaluate(() => (window as any).__grantMic());
   await expect.poll(() => page.evaluate(() => (window as any).__micStopped)).toBe(true);
   expect(await page.evaluate(() => (window as any).__recorderStarted)).toBeUndefined();
+});
+
+
+test("project audio action writes the selected subfolder and retains text when saving fails", async ({ page }, testInfo) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("test-projects", JSON.stringify({ library: null, revision: "legacy", active: "audio", projects: [
+      { id: "audio", name: "Audio project", description: "", color: "blue", pinned: false, archived: false, defaultFolder: "/test/Fieldnotes", folders: ["/test/Fieldnotes"] },
+    ] }));
+  });
+  await page.goto("/");
+  await page.reload();
+  await page.getByRole("region", { name: "My projects" }).getByRole("button").filter({ hasText: "Audio project" }).click();
+  await page.getByRole("tab", { name: /^Files/ }).click();
+  await page.getByRole("button", { name: "Toggle folder Fieldnotes", exact: true }).click();
+  await page.getByRole("button", { name: "Folder Fieldnotes/Ideas", exact: true }).click();
+  const action = page.getByRole("button", { name: "Transcribe into selected folder", exact: true });
+  await page.screenshot({ path: testInfo.outputPath("project-audio-action.png") });
+  await action.click();
+  const panel = page.getByRole("dialog", { name: "Local transcription" });
+  await expect(panel.locator(".transcription-destination")).toContainText("Fieldnotes/Ideas");
+  await panel.getByRole("combobox", { name: "Whisper model" }).selectOption("/local/ggml-large-v3.bin");
+  await panel.getByRole("button", { name: "Choose recording", exact: true }).click();
+  await page.evaluate(() => { (window as any).__test.transcription.paused = true; });
+  await panel.getByRole("button", { name: "Transcribe into folder", exact: true }).click();
+  await panel.getByRole("button", { name: "Close transcription" }).click();
+  await page.getByRole("button", { name: "Folder Fieldnotes", exact: true }).click();
+  await expect(action).toBeDisabled();
+  await page.evaluate(() => { const state = (window as any).__test.transcription; state.paused = false; state.finish(); });
+  await page.getByRole("button", { name: "Local transcription", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__test.files["Ideas/Team meeting - transcript.md"]))
+    .toContain("Dit is een lokaal transcript.");
+  expect(await page.evaluate(() => (window as any).__test.transcription.model)).toBe("/local/ggml-large-v3.bin");
+  await panel.locator("textarea").fill("An edited copy.");
+  await panel.getByRole("button", { name: "Save another copy in selected folder" }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__test.files["Ideas/Team meeting - transcript (2).md"]))
+    .toContain("An edited copy.");
+  expect(await page.evaluate(() => (window as any).__test.files["Ideas/Team meeting - transcript.md"]))
+    .toContain("Dit is een lokaal transcript.");
+  await page.evaluate(() => { (window as any).__test.transcription.saveFail = true; });
+  await panel.getByRole("button", { name: "Transcribe into folder", exact: true }).click();
+  await expect(panel.getByRole("alert")).toContainText("destination folder is unavailable");
+  await expect(panel.locator("textarea")).toHaveValue("Dit is een lokaal transcript.");
+  await page.evaluate(() => { (window as any).__test.transcription.saveFail = false; });
+  await panel.getByRole("button", { name: "Save transcript in selected folder" }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__test.files["Ideas/Team meeting - transcript (3).md"]))
+    .toContain("Dit is een lokaal transcript.");
+  await panel.getByRole("button", { name: "Save manually instead" }).click();
+  await expect(panel.locator(".transcription-destination")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Replace transcript" }).click();
+  await expect(panel.getByRole("button", { name: "Replace transcript" })).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__test.transcription.created.length)).toBe(3);
 });

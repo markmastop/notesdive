@@ -1,8 +1,16 @@
 # Local transcription
 
-Available in the local macOS Apple Silicon build of NotesDive 0.19.0. Check GitHub Releases for publicly published installers.
+Available in the local macOS Apple Silicon build of NotesDive 0.19.1. Check GitHub Releases for publicly published installers.
 
 Open **Local transcription** using the microphone icon in the navigation rail, or from Settings. Import a recording or record your microphone, choose a language, then select **Transcribe locally**. Dutch is the default. You can review and edit the result, save it as a Markdown file, or add it to the editable Markdown note currently open in the workspace. The destination note is named on the button.
+
+## Create a transcript in the current project folder
+
+In a project overview, use the audio icon beside New note, New todo and New link. The selected local folder (including its subfolder) is captured as the destination and shown in the transcription window. Choose a recording or record your microphone, then choose **Transcribe into folder**. NotesDive creates a Markdown transcript there when processing finishes, even if the transcription window has been closed. It does not change the destination when you navigate elsewhere during processing.
+
+Names are based on the recording, for example `Team meeting - transcript.md`. Existing files are preserved; another transcript becomes `Team meeting - transcript (2).md`. If saving fails, the text remains available and **Save transcript in selected folder** retries the write without repeating inference. You can edit the text and save another copy. Closing and reopening the window keeps this destination; **Save manually instead** returns to manual Markdown export. This action requires a writable local project folder and is disabled for reMarkable folders.
+
+The **Whisper model** selector lists the configured model and `.bin` files in the local NotesDive configuration's `models` directory. You can switch between installed models there, or choose a different GGML model through setup. Changing models affects subsequent jobs. Larger models use more memory and processing time; compare their output against the recording to judge accuracy.
 
 ## One-time setup
 
@@ -25,6 +33,12 @@ In **Transcription setup**, choose the `whisper-cli` and `ffmpeg` executable fil
 - **Stop recording** makes the recording available for playback and transcription. **Save recording** saves the original recorded audio container. There is a 60-minute recording limit and a 100 MB transfer limit.
 - Closing the transcription window stops the microphone. If a permission request is still pending, a late permission grant does not start recording after the window closes.
 - FFmpeg converts the selected audio into a temporary mono 16 kHz WAV before whisper.cpp processes it. Temporary conversion and output files are removed when the job finishes or is cancelled. Only one transcription runs at a time. **Cancel transcription** stops the active process. Quitting NotesDive also stops the active process.
+
+## Speech detection and repetition
+
+NotesDive disables reuse of prior decoded text between audio windows. If `ggml-silero-v6.2.0.bin` is installed beside the selected Whisper model, it also enables local Silero voice activity detection with a maximum 30-second speech segment. The VAD model can be obtained from the [official whisper.cpp VAD repository](https://huggingface.co/ggml-org/whisper-vad). It is not a transcription model and is excluded from the model selector.
+
+This reduces silence-related hallucinations and runaway repetition in long recordings. It cannot guarantee accuracy or perfect speech detection, especially for quiet speech. A transcript containing excessive repeated phrases shows a review warning; the original output remains available to edit or save.
 
 ## Results and limits
 

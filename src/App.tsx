@@ -44,6 +44,7 @@ import { AssetViewer } from "./AssetViewer";
 import { DocumentSession } from "./session";
 import { watchFinderFiles } from "./finderFiles";
 import { Editor } from "./Editor";
+import type { TranscriptDestination } from "./transcription";
 import { TranscriptionPanel } from "./TranscriptionPanel";
 import { ResearchPanel } from "./ResearchPanel";
 import { ResearchSidebar } from "./ResearchSidebar";
@@ -277,6 +278,8 @@ export default function App() {
     });
   };
   const [sidebar, setSidebar] = useState(true);
+  const [transcriptionBusy, setTranscriptionBusy] = useState(false);
+  const [transcriptDestination, setTranscriptDestination] = useState<TranscriptDestination | null>(null);
   const [transcriptionOpen, setTranscriptionOpen] = useState(false);
   const [researchOpen, setResearchOpen] = useState(false);
   const [researchStarted, setResearchStarted] = useState(false);
@@ -1221,6 +1224,8 @@ export default function App() {
             reader={viewDocument ? documentReader : undefined}
             open={(folder, path, page) => void openProjectFile(folder, path, page, true).catch((error) => session.report(error))}
             create={(folder, prefix) => void createProjectNote(folder, prefix).catch((error) => session.report(error))}
+            transcriptionBusy={transcriptionBusy}
+            transcribe={(folder, directory, label) => { setTranscriptDestination({ folder, directory, label }); setTranscriptionOpen(true); }}
             addItem={addProjectItem}
             toggle={toggleProjectTask} />
         ) : tab === "home" ? (
@@ -1426,6 +1431,7 @@ export default function App() {
         )}
       </main>
       <TranscriptionPanel open={transcriptionOpen} close={() => setTranscriptionOpen(false)}
+        destination={transcriptDestination} clearDestination={() => setTranscriptDestination(null)} onBusy={setTranscriptionBusy} onSaved={refreshFiles}
         noteName={researchNote && !state.busy && !state.conflict && !state.error ? researchNote.name : null}
         append={(markdown) => {
           const current = session.getSnapshot();

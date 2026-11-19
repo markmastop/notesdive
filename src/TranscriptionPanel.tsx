@@ -1,15 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { LoaderCircle, Mic, Square, X } from "lucide-react";
+import type { Note } from "./api";
+import type { TranscriptDestination } from "./transcription";
 import { desktop } from "./api";
-import { audioData, recordingExtension, recordingMimeTypes, transcriptMarkdown } from "./transcription";
+import { audioData, hasRepetition, recordingExtension, recordingMimeTypes, transcriptMarkdown } from "./transcription";
 
 type Config = { whisper: string; ffmpeg: string; model: string };
-export function TranscriptionPanel({ open, close, noteName, append }: {
+export function TranscriptionPanel({ open, close, noteName, append, destination, clearDestination, onBusy, onSaved }: {
   open: boolean; close: () => void; noteName: string | null; append: (markdown: string) => boolean;
+  destination: TranscriptDestination | null; clearDestination: () => void; onBusy: (busy: boolean) => void; onSaved: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [config, setConfig] = useState<Config>({ whisper: "", ffmpeg: "", model: "" });
+  const [models, setModels] = useState<string[]>([]);
+  const [savedInFolder, setSavedInFolder] = useState(false);
   const [setup, setSetup] = useState(false);
   const [audio, setAudio] = useState("");
   const [source, setSource] = useState("");
@@ -30,11 +35,14 @@ export function TranscriptionPanel({ open, close, noteName, append }: {
   const micRequest = useRef(0);
   const ready = !!(config.whisper && config.ffmpeg && config.model);
   const locked = busy || recording || requestingMic;
+  useEffect(() => { onBusy(locked); }, [locked, onBusy]);
+  useEffect(() => { setSavedInFolder(false); }, [destination]);
   useEffect(() => {
     if (open) dialog.current?.showModal(); else dialog.current?.close();
   }, [open]);
   useEffect(() => {
     if (!open || !desktop) return;
+    void invoke<string[]>("transcription_models").then(setModels).catch((e) => setError(String(e)));
     void invoke<Config>("transcription_config").then((value) => { setConfig(value); if (!value.whisper || !value.ffmpeg || !value.model) setSetup(true); }).catch((e) => setError(String(e)));
   }, [open]);
   useEffect(() => {
@@ -66,7 +74,7 @@ export function TranscriptionPanel({ open, close, noteName, append }: {
     try {
       const path = await invoke<string | null>("transcription_choose", { kind });
       if (path && kind === "audio") { setAudio(path); setSource(path); setPreview(""); }
-      if (path && kind !== "audio") setConfig(await invoke<Config>("transcription_config"));
+      if (path && kind !== "audio") { setConfig(await invoke<Config>("transcription_config")); setModels(await invoke<string[]>("transcription_models")); }
     } catch (e) { setError(String(e)); } finally { setBusy(false); }
   };
   const record = async () => {
@@ -113,12 +121,23 @@ export function TranscriptionPanel({ open, close, noteName, append }: {
       setError(`Could not record: ${String(e)}. Allow microphone access in your system settings.`);
     } finally { if (alive.current && request === micRequest.current) setRequestingMic(false); }
   };
+  const saveInFolder = async (target: TranscriptDestination, input: string, content: string) => {
+    const note = await invoke<Note>("transcription_create_note", { folder: target.folder, directory: target.directory, source: input, markdown: transcriptMarkdown(input, content) });
+    setSavedInFolder(true); setNotice(`Created: ${target.folder}/${note.path}`); onSaved();
+  };
+  const selectModel = async (model: string) => {
+    setBusy(true); setError("");
+    try { setConfig(await invoke<Config>("transcription_select_model", { model })); }
+    catch (e) { setError(String(e)); } finally { setBusy(false); }
+  };
   const transcribe = async () => {
     setBusy(true); setWorking(true); setError(""); setNotice("");
     const input = source;
+    const target = destination;
     try {
       const result = await invoke<string>("transcription_start", { audio, language });
-      setText(result); setTranscriptSource(input); setNotice("Transcript ready. Review the text before saving.");
+      setText(result); setTranscriptSource(input); setSavedInFolder(false); setNotice("Transcript ready. Review the text before saving.");
+      if (target) await saveInFolder(target, input, result);
     } catch (e) { setError(String(e)); } finally { setBusy(false); setWorking(false); }
   };
   const save = async (audioOnly = false) => {
@@ -141,6 +160,10 @@ export function TranscriptionPanel({ open, close, noteName, append }: {
         {([['whisper', 'whisper-cli'], ['ffmpeg', 'FFmpeg'], ['model', 'GGML model']] as const).map(([kind, label]) => <div className="transcription-path" key={kind}><span><strong>{label}</strong><small title={config[kind]}>{config[kind] || "Not selected"}</small></span><button className="quiet-button" onClick={() => void choose(kind)}>Choose {label}</button></div>)}
       </div>}
     </fieldset>
+    {destination && <p className="transcription-destination">New transcript in <strong>{destination.label}</strong><br /><small>{destination.folder}{destination.directory ? `/${destination.directory}` : ""}</small><br /><button className="text-button" disabled={locked} onClick={clearDestination}>Save manually instead</button></p>}
+    {!!config.model && <label className="transcription-model">Whisper model <select aria-label="Whisper model" value={config.model} disabled={locked} onChange={(event) => void selectModel(event.target.value)}>
+      {[...new Set([config.model, ...models])].map((model) => <option key={model} value={model}>{model.split(/[\\/]/).pop()}</option>)}
+    </select></label>}
     <div className="transcription-actions">
       <button className="quiet-button" disabled={!desktop || locked} onClick={() => void choose("audio")}>Choose recording</button>
       {recording ? <button className="quiet-button recording-stop" onClick={stop}><Square size={14} /> Stop recording</button> : <button className="quiet-button" disabled={!desktop || locked} onClick={() => void record()}><Mic size={15} /> {requestingMic ? "Waiting for microphone…" : "Record microphone"}</button>}
@@ -152,15 +175,16 @@ export function TranscriptionPanel({ open, close, noteName, append }: {
     {!!source && <p className="transcription-source" title={source}>Recording: {source.split(/[\\/]/).pop()}</p>}
     {preview && <div className="transcription-preview"><audio controls src={preview} /><button className="quiet-button" disabled={locked} onClick={() => void save(true)}>Save recording</button></div>}
     <div className="transcription-actions">
-      <button className="primary-button" disabled={!desktop || locked || !audio || !ready} onClick={() => void transcribe()}>{text ? "Replace transcript" : "Transcribe locally"}</button>
+      <button className="primary-button" disabled={!desktop || locked || !audio || !ready} onClick={() => void transcribe()}>{destination ? "Transcribe into folder" : text ? "Replace transcript" : "Transcribe locally"}</button>
       {working && <><span role="status"><LoaderCircle className="spin" size={14} /> Converting and transcribing · {elapsed}s</span><button className="quiet-button" onClick={() => void invoke("transcription_cancel").catch((e) => setError(String(e)))}>Cancel transcription</button></>}
     </div>
     {error && <p className="transcription-error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {!!transcriptSource && <div className="transcription-result">
+      {hasRepetition(text) && <p className="transcription-error" role="status">Repeated phrases detected. Review this transcript against the recording before using it.</p>}
       <label htmlFor="transcription-text">Transcript · {transcriptSource.split(/[\\/]/).pop()}</label>
       <textarea id="transcription-text" value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
-      <div className="transcription-actions"><button className="primary-button" disabled={locked || !text.trim()} onClick={() => void save()}>Save as Markdown</button>
+      <div className="transcription-actions">{destination && <button className="primary-button" disabled={locked || !text.trim()} onClick={() => { setBusy(true); setError(""); void saveInFolder(destination, transcriptSource, text).catch((e) => setError(String(e))).finally(() => setBusy(false)); }}>{savedInFolder ? "Save another copy in selected folder" : "Save transcript in selected folder"}</button>}<button className="primary-button" disabled={locked || !text.trim()} onClick={() => void save()}>Save as Markdown</button>
         <button className="quiet-button" disabled={locked || !text.trim() || !noteName} onClick={() => { if (append(transcriptMarkdown(transcriptSource, text))) setNotice(`Added to ${noteName}.`); else setError("Open an editable Markdown note first."); }}>Add to {noteName || "open note"}</button></div>
     </div>}
     <p className="transcription-footnote">Closing this window stops the microphone. Transcription continues until finished or cancelled. Recordings and transcripts remain here during this app session; save them to keep them after quitting. Check names and details against the audio.</p>

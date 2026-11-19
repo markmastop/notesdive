@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recordingExtension, transcriptMarkdown } from "./transcription";
+import { hasRepetition, recordingExtension, transcriptMarkdown } from "./transcription";
 
 describe("local transcription", () => {
   it("creates Markdown with the source title and preserves the reviewed transcript", () => {
@@ -17,4 +17,12 @@ describe("local transcription", () => {
     expect(recordingExtension("audio/ogg;codecs=opus")).toBe("ogg");
     expect(recordingExtension("audio/webm;codecs=opus")).toBe("webm");
   });
+});
+
+
+it("flags repetitive inference without flagging normal short acknowledgements", () => {
+  expect(hasRepetition("A phrase that loops.\n".repeat(30))).toBe(true);
+  expect(hasRepetition("***\n".repeat(30))).toBe(true);
+  expect(hasRepetition("Hoi.\n".repeat(30))).toBe(true);
+  expect(hasRepetition("Ja.\n".repeat(20) + Array.from({ length: 60 }, (_, index) => `A distinct sentence ${index}.`).join("\n"))).toBe(false);
 });

@@ -1,3 +1,4 @@
+export type TranscriptDestination = { folder: string; directory: string; label: string };
 export const recordingMimeTypes = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"];
 export function recordingExtension(mime: string): string {
   if (mime.includes("mp4")) return "mp4";
@@ -16,4 +17,16 @@ export function audioData(blob: Blob): Promise<string> {
     reader.onerror = () => reject(new Error("Could not read microphone recording."));
     reader.readAsDataURL(blob);
   });
+}
+
+export function hasRepetition(text: string): boolean {
+  const lines = text.split(/\r?\n/).map((line) => line.trim().toLowerCase()).filter(Boolean);
+  const counts = new Map<string, number>();
+  for (const line of lines) {
+    const count = (counts.get(line) ?? 0) + 1;
+    counts.set(line, count);
+    const phrase = line.length >= 20 || /^[*_. -]{3,}$/.test(line);
+    if (count >= (phrase ? 12 : 30) && count / lines.length > (phrase ? 0.1 : 0.5)) return true;
+  }
+  return false;
 }

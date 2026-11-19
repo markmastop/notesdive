@@ -53,3 +53,8 @@ cargo test --manifest-path src-tauri/Cargo.toml transcription::tests::local_reco
 ```
 
 The test runs only when explicitly selected with `--ignored`; ordinary tests never process personal audio or require a model installation.
+
+
+## Subsequent quality finding
+
+The later Small/Large v3 comparison exposed extensive repetition in the original Small output and silence-related output in both initial runs. The earlier success above establishes technical completion, not useful transcription quality; the original 11,427-word count is inflated by repeated output. The original transcript is retained with a warning. NotesDive 0.19.1 resets decoded text context and enables local Silero VAD when installed; the model comparison is rerun with identical settings for both models.
