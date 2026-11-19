@@ -6,11 +6,13 @@ function cssIdentifier(value: string): string {
     hex ? String.fromCodePoint(Math.min(parseInt(hex, 16) || 0xfffd, 0x10ffff)) : char).toLowerCase();
 }
 
-export function withoutMarpUrls(value: string, images: ReadonlyMap<string, string> = new Map()): string {
+export function withoutMarpUrls(value: string, images: ReadonlyMap<string, string> = new Map(), allowFragment = false): string {
   const parsed = valueParser(value);
   parsed.walk((node) => {
     if (node.type === "function" && ["url", "src", "image", "image-set", "-webkit-image-set"].includes(cssIdentifier(node.value))) {
-      const image = cssIdentifier(node.value) === "url" && node.nodes.length === 1 ? images.get(node.nodes[0].value) : undefined;
+      const source = cssIdentifier(node.value) === "url" && node.nodes.length === 1 ? node.nodes[0].value : undefined;
+      if (allowFragment && source && /^#[\w:.-]+$/.test(source)) return false;
+      const image = source === undefined ? undefined : images.get(source);
       node.value = "url";
       node.nodes = [{ type: "string", quote: '"', value: image || "", sourceIndex: 0, sourceEndIndex: 0 }];
       return false;

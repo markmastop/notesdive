@@ -2127,8 +2127,8 @@ test("PDF export generates selectable Markdown text with document name", async (
   await testInfo.attach("generated-markdown.pdf", { body: Buffer.from(pdf.data, "base64"), contentType: "application/pdf" });
 });
 
-async function pdfPageImage(page: import("@playwright/test").Page, number: number) {
-  return page.evaluate(async (number) => {
+async function pdfPageImage(page: import("@playwright/test").Page, number: number, points: [number, number][] = []) {
+  return page.evaluate(async ({ number, points }) => {
     const moduleUrl = "/node_modules/pdfjs-dist/build/pdf.mjs";
     const pdfjs = await import(moduleUrl);
     pdfjs.GlobalWorkerOptions.workerSrc = "/node_modules/pdfjs-dist/build/pdf.worker.mjs";
@@ -2142,6 +2142,7 @@ async function pdfPageImage(page: import("@playwright/test").Page, number: numbe
     const context = canvas.getContext("2d")!;
     await sheet.render({ canvasContext: context, canvas, viewport }).promise;
     const background = Array.from(context.getImageData(8, 8, 1, 1).data).slice(0, 3);
+    const sampleColors = points.map(([x, y]) => Array.from(context.getImageData(Math.floor(x * canvas.width), Math.floor(y * canvas.height), 1, 1).data).slice(0, 3));
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
     let ink = 0;
     for (let offset = 0; offset < pixels.length; offset += 4) {
@@ -2149,8 +2150,8 @@ async function pdfPageImage(page: import("@playwright/test").Page, number: numbe
     }
     const png = canvas.toDataURL("image/png").split(",")[1];
     await loading.destroy();
-    return { background, ink, png };
-  }, number);
+    return { background, ink, png, sampleColors };
+  }, { number, points });
 }
 
 test("document header PDF exports every Marp slide with custom theme, artwork and slide size", async ({ page }, testInfo) => {
@@ -2162,7 +2163,41 @@ test("document header PDF exports every Marp slide with custom theme, artwork an
     app.files["themes/export.css"] = '/* @theme export */\n@import "default";\nsection { background: #243b45; color: white; } h1 { color: white; } section.second { background-image: url("art.svg"); background-size: cover; }';
     app.files["themes/art.svg"] = '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="720"><rect width="960" height="720" fill="#a16b42"/></svg>';
     app.files["diagram.svg"] = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#ffee88"/></svg>';
-    app.external("Deck.md", '---\nmarp: true\ntheme: export\nsize: 4:3\npaginate: true\nfooter: Workshop\n---\n# First slide\n\nThe complete themed deck.\n\n<!-- Private speaker notes -->\n\n---\n\n<!-- _class: second -->\n# Second slide\n\n![width:120px Diagram](diagram.svg)\n\n![Remote](https://pdf-tracker.invalid/image.png)\n\n---\n\n<!-- _backgroundColor: #41634b -->\n# Third slide\n');
+    app.external("Deck.md", `---
+marp: true
+theme: export
+size: 4:3
+paginate: true
+footer: Workshop
+---
+# First slide
+
+The complete themed deck.
+
+<!-- Private speaker notes -->
+
+---
+
+<!-- _class: second -->
+# Second slide
+
+![width:120px Diagram](diagram.svg)
+
+![Remote](https://pdf-tracker.invalid/image.png)
+
+---
+
+<!-- _backgroundColor: #41634b -->
+# Third slide
+
+---
+
+# Fourth slide
+
+![bg right:38%](themes/art.svg)
+
+<svg width="100" height="80" viewBox="0 0 100 80"><rect width="100" height="80" fill="#c80a51" /></svg>
+`);
   });
   await page.getByRole("button", { name: "All files", exact: true }).click();
   await page.getByRole("button", { name: "Deck", exact: true }).click();
@@ -2171,7 +2206,7 @@ test("document header PDF exports every Marp slide with custom theme, artwork an
   await page.locator(".notes-reader-header").getByRole("button", { name: "Export PDF", exact: true }).click();
   const pdf = await exportedPdf(page);
   expect(pdf.filename).toMatch(/^Deck_\d{8}\.pdf$/);
-  expect(pdf.pages).toHaveLength(3);
+  expect(pdf.pages).toHaveLength(4);
   expect(pdf.pages[0].width).toBe(720);
   expect(pdf.pages[0].height).toBe(540);
   for (const [index, background] of [[36, 59, 69], [161, 107, 66], [65, 99, 75]].entries()) {
@@ -2180,6 +2215,9 @@ test("document header PDF exports every Marp slide with custom theme, artwork an
     expect(rendered.ink).toBeGreaterThan(1000);
     await writeFile(testInfo.outputPath(`marp-slide-${index + 1}.png`), Buffer.from(rendered.png, "base64"));
   }
+  const split = await pdfPageImage(page, 4, [[0.60, 0.1], [0.64, 0.1], [0.13, 0.56]]);
+  await writeFile(testInfo.outputPath("marp-slide-4.png"), Buffer.from(split.png, "base64"));
+  expect(split.sampleColors).toEqual([[36, 59, 69], [161, 107, 66], [200, 10, 81]]);
   expect(remoteRequests).toEqual([]);
   expect(await page.locator('iframe[aria-hidden="true"]').count()).toBe(0);
   await writeFile(testInfo.outputPath("generated-marp.pdf"), Buffer.from(pdf.data, "base64"));
@@ -2187,7 +2225,7 @@ test("document header PDF exports every Marp slide with custom theme, artwork an
   await page.getByRole("button", { name: "Edit Markdown", exact: true }).click();
   await page.evaluate(() => { (window as any).__test.exportedPdf = null; });
   await page.locator(".notes-reader-header").getByRole("button", { name: "Export PDF", exact: true }).click();
-  expect((await exportedPdf(page)).pages).toHaveLength(3);
+  expect((await exportedPdf(page)).pages).toHaveLength(4);
 });
 
 test("document PDF refuses an unavailable Marp theme instead of dropping its design", async ({ page }) => {
@@ -3392,7 +3430,7 @@ Dit blijft een notitie op dia 1.
   await expect(viewer.locator('section[id="2"]')).toHaveAttribute("data-marpit-pagination", "2");
   await expect(viewer.locator('img[data-marp-image="diagram.svg"]')).toHaveAttribute("src", /^data:image\/svg\+xml;base64,/);
   await expect(viewer.locator('img[data-marp-image="diagram.svg"]')).toHaveCSS("width", "180px");
-  await expect.poll(() => viewer.locator("section[data-marp-background]").evaluate((element) => (element as HTMLElement).style.backgroundImage)).toContain("data:image/svg+xml;base64,");
+  await expect(viewer.locator("[data-marp-background]")).toHaveCSS("background-image", /data:image\/svg\+xml;base64,/);
   await viewer.getByRole("link", { name: "Workshop website" }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__test.openedWebLink)).toBe("https://example.com/workshop");
   await page.keyboard.press("End");
@@ -3410,6 +3448,95 @@ Dit blijft een notitie op dia 1.
     return slide.left >= host.left - 1 && slide.right <= host.right + 1 && slide.top >= host.top - 1 && slide.bottom <= host.bottom + 1;
   })).toBe(true);
   expect(await page.evaluate(() => (window as any).__test.files["Workshop.md"])).toBe(markdown);
+  expect(remoteRequests).toEqual([]);
+});
+
+test("Marp lays out split and multiple backgrounds at their specified sizes", async ({ page }) => {
+  const slides = [
+    { title: "Right 38%", images: "![bg right:38% contain](assets/portrait.svg)", left: 0.62, width: 0.38, sizes: ["contain"], content: { left: 0, width: 0.62 } },
+    { title: "Left 30%", images: "![bg left:30% cover](assets/portrait.svg)", left: 0, width: 0.3, sizes: ["cover"], content: { left: 0.3, width: 0.7 } },
+    { title: "Left half", images: "![bg left](assets/portrait.svg)", left: 0, width: 0.5, sizes: ["cover"], content: { left: 0.5, width: 0.5 } },
+    { title: "Right half", images: "![bg right](assets/portrait.svg)", left: 0.5, width: 0.5, sizes: ["cover"], content: { left: 0, width: 0.5 } },
+    { title: "Whole slide", images: "![bg](assets/portrait.svg)", left: 0, width: 1, sizes: ["cover"], content: { left: 0, width: 1 } },
+    { title: "Two images", images: "![bg contain](assets/portrait.svg)\n![bg cover](assets/landscape.svg)", left: 0, width: 0.5, sizes: ["contain", "cover"], content: { left: 0, width: 1 } },
+  ];
+  const markdown = `---\nmarp: true\n---\n${slides.map(({ title, images }) => `# ${title}\n\n${images}`).join("\n\n---\n\n")}`;
+  await page.goto("/");
+  await page.evaluate((markdown) => {
+    const app = (window as any).__test;
+    app.files["assets/portrait.svg"] = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="200"><rect width="100" height="200" fill="green"/></svg>';
+    app.files["assets/landscape.svg"] = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="blue"/></svg>';
+    app.external("Background layout.md", markdown);
+  }, markdown);
+  await page.getByRole("button", { name: "All files", exact: true }).click();
+  await page.getByRole("button", { name: "Background layout", exact: true }).click();
+  await page.getByRole("button", { name: "Focus on document" }).click();
+  const viewer = page.getByLabel("Marp slide viewer");
+
+  for (const [index, slide] of slides.entries()) {
+    if (index > 0) await viewer.getByRole("button", { name: "Next slide" }).click();
+    const heading = viewer.getByRole("heading", { name: slide.title, exact: true });
+    await expect(heading).toBeVisible();
+    const backgrounds = viewer.locator("[data-marp-background]");
+    await expect(backgrounds).toHaveCount(slide.sizes.length);
+    for (const [imageIndex, size] of slide.sizes.entries()) {
+      const image = backgrounds.nth(imageIndex);
+      await expect(image).toHaveCSS("background-image", /data:image\/svg\+xml;base64,/);
+      await expect(image).toHaveCSS("background-size", size);
+      const geometry = await image.evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        const surface = element.getRootNode() as ShadowRoot;
+        const slide = surface.host.getBoundingClientRect();
+        return { left: (bounds.left - slide.left) / slide.width, width: bounds.width / slide.width };
+      });
+      expect(geometry.left).toBeCloseTo(slide.left + imageIndex * slide.width, 2);
+      expect(geometry.width).toBeCloseTo(slide.width, 2);
+    }
+    const content = await heading.evaluate((element) => {
+      const bounds = element.closest("section")!.getBoundingClientRect();
+      const slide = (element.getRootNode() as ShadowRoot).host.getBoundingClientRect();
+      return { left: (bounds.left - slide.left) / slide.width, width: bounds.width / slide.width };
+    });
+    expect(content.left).toBeCloseTo(slide.content.left, 2);
+    expect(content.width).toBeCloseTo(slide.content.width, 2);
+  }
+});
+
+test("Marp paints inline SVG diagrams without admitting executable markup", async ({ page }) => {
+  const remoteRequests: string[] = [];
+  await page.route("https://marp-tracker.invalid/**", (route) => { remoteRequests.push(route.request().url()); return route.abort(); });
+  await page.goto("/");
+  await page.evaluate(() => {
+    (window as any).__test.external("Inline SVG.md", `---
+marp: true
+---
+# Diagram
+
+<svg id="diagram" viewBox="0 0 200 100" width="200" height="100" xmlns="http://www.w3.org/2000/svg" onload="window.svgExecuted=true">
+  <defs><marker id="tip" viewBox="0 0 10 10" markerWidth="5" markerHeight="5" refX="10" refY="5" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" /></marker></defs>
+  <g transform="translate(5 5)">
+    <rect x="0" y="0" width="100" height="70" rx="4" fill="#243b45" onclick="window.svgExecuted=true" />
+    <text x="50" y="40" fill="white" text-anchor="middle"><tspan>Omzet</tspan></text>
+    <line x1="110" y1="35" x2="150" y2="35" stroke="#243b45" marker-end="url(#tip)" />
+    <circle cx="160" cy="35" r="5" fill="url(https://marp-tracker.invalid/paint#shape)" />
+  </g>
+  <foreignObject width="20" height="20"><div>HTML inside the SVG</div></foreignObject>
+  <script>window.svgExecuted=true</script>
+</svg>
+`);
+  });
+  await page.getByRole("button", { name: "All files", exact: true }).click();
+  await page.getByRole("button", { name: "Inline SVG", exact: true }).click();
+  const diagram = page.getByLabel("Marp slide viewer").locator("svg#diagram");
+  await expect(diagram).toHaveAttribute("viewBox", "0 0 200 100");
+  await expect(diagram.locator("rect")).toBeVisible();
+  await expect(diagram.locator("rect")).toHaveCSS("fill", "rgb(36, 59, 69)");
+  await expect(diagram.locator("text tspan")).toHaveText("Omzet");
+  await expect(diagram.locator("marker")).toHaveAttribute("markerWidth", "5");
+  await expect(diagram.locator("line")).toHaveAttribute("marker-end", "url(#tip)");
+  await expect(diagram.locator('circle[fill*="marp-tracker.invalid"]')).toHaveCount(0);
+  await expect(diagram.locator("foreignObject, script, [onload], [onclick]")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).svgExecuted)).toBeUndefined();
   expect(remoteRequests).toEqual([]);
 });
 

@@ -1,7 +1,8 @@
 import { Marp } from "@marp-team/marp-core";
 import type Token from "markdown-it/lib/token.mjs";
 import type { RenderRule } from "markdown-it/lib/renderer.mjs";
-import { safeMarpCss, safeMarpStyle } from "./marpStyles";
+import { marpLayerCss, useNativeMarpLayers } from "./marpLayout";
+import { safeMarpCss, safeMarpStyle, withoutMarpUrls } from "./marpStyles";
 import { webUrl } from "./webLinks";
 
 export { isMarp } from "./isMarp";
@@ -15,24 +16,60 @@ export type MarpDeck = {
   sources: { from: number; to: number }[];
 };
 
+const svgGeometry = {
+  svg: "viewbox preserveaspectratio width height x y",
+  g: "",
+  defs: "",
+  marker: "viewbox preserveaspectratio markerwidth markerheight markerunits refx refy orient",
+  path: "d pathlength",
+  line: "x1 y1 x2 y2 pathlength",
+  rect: "x y width height rx ry pathlength",
+  circle: "cx cy r pathlength",
+  ellipse: "cx cy rx ry pathlength",
+  polyline: "points pathlength",
+  polygon: "points pathlength",
+  text: "x y dx dy rotate textlength lengthadjust",
+  tspan: "x y dx dy rotate textlength lengthadjust",
+};
+
+const svgPresentation = [
+  "id", "class", "role", "aria-label", "transform", "vector-effect", "display", "visibility", "overflow", "color", "opacity",
+  "fill-opacity", "fill-rule", "stroke-opacity", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
+  "stroke-dasharray", "stroke-dashoffset", "paint-order", "shape-rendering", "text-rendering",
+  "text-anchor", "alignment-baseline", "dominant-baseline", "baseline-shift", "letter-spacing", "word-spacing",
+  "font-family", "font-size", "font-style", "font-variant", "font-weight",
+];
+
+function htmlStyle(value: string): string {
+  try { return safeMarpStyle(value).css; } catch { return ""; }
+}
+
 function marpHtml() {
   // Retain Marp's element/attribute allowlist, with the same resource policy as
   // Markdown slides. Raw HTML never loads images or media directly.
   const allowed: Record<string, Record<string, boolean | ((value: string) => string)>> = Object.fromEntries(Object.entries(Marp.html).map(([tag, attrs]) => {
     const attributes = Array.isArray(attrs) ? Object.fromEntries(attrs.map((name) => [name, true])) : attrs;
-    return [tag, { ...attributes, src: false, srcset: false, poster: false,
-      style: (value: string) => { try { return safeMarpStyle(value).css; } catch { return ""; } },
-    }];
+    return [tag, { ...attributes, src: false, srcset: false, poster: false, style: htmlStyle }];
   }));
   allowed.img.src = true;
   allowed.a = { ...allowed.a, href: (value: string) => webUrl(value) || "", target: false };
+  // Marp's HTML filter lowercases keys. The browser restores SVG attribute casing.
+  for (const [tag, geometry] of Object.entries(svgGeometry)) {
+    const attributes = Object.fromEntries([...svgPresentation, ...geometry.split(" ").filter(Boolean)].map((name) => [name, true]));
+    allowed[tag] = { ...attributes, style: htmlStyle };
+    for (const name of ["fill", "stroke", "marker-start", "marker-mid", "marker-end", "clip-path", "mask", "filter"]) {
+      allowed[tag][name] = (value) => withoutMarpUrls(value, undefined, true);
+    }
+  }
+  allowed.svg.xmlns = (value) => value === "http://www.w3.org/2000/svg" ? value : "";
   return allowed;
 }
 
 export function renderMarp(text: string, themeCss?: string, themeImages: ReadonlyMap<string, string> = new Map()): MarpDeck {
   // Use a fresh engine so directives and scoped styles cannot leak between notes.
-  // Native HTML avoids WebKit's SVG foreignObject paint/hit-test mismatch.
-  const engine = new Marp({ inlineSVG: false, cssContainerQuery: false, html: marpHtml(), script: false, math: false, emoji: { shortcode: true, unicode: false } });
+  const engine = new Marp({ inlineSVG: { enabled: true, backdropSelector: false }, cssContainerQuery: false, html: marpHtml(), script: false, math: false, emoji: { shortcode: true, unicode: false } });
+  engine.use(marpLayerCss);
+  engine.markdown.core.ruler.push("notesdive_native_layers", ({ tokens }: { tokens: Token[] }) => useNativeMarpLayers(tokens));
   for (const type of ["html_inline", "html_block"]) {
     const render = engine.markdown.renderer.rules[type] as RenderRule;
     const renderHtml: RenderRule = (...args) => render(...args)
