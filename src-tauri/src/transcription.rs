@@ -291,9 +291,17 @@ fn save_destination(mut path: PathBuf, extension: &str) -> Result<PathBuf> {
     Ok(path)
 }
 #[tauri::command]
-pub async fn transcription_save(app: tauri::AppHandle, markdown: String, filename: String) -> Result<Option<String>> {
+pub async fn transcription_save(app: tauri::AppHandle, markdown: String, filename: String, folder: Option<String>, directory: Option<String>) -> Result<Option<String>> {
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(file) = app.dialog().file().set_title("Save transcript as Markdown").set_file_name(&filename).add_filter("Markdown", &["md"]).blocking_save_file() else { return Ok(None); };
+        let mut dialog = app.dialog().file().set_title("Save transcript as Markdown").set_file_name(&filename).add_filter("Markdown", &["md"]);
+        if let Some(folder) = folder {
+            let root = super::known_root(&app, &folder)?;
+            let directory = directory.unwrap_or_default();
+            let path = if directory.is_empty() { root } else { crate::files::resolve(&root, &directory, true)? };
+            if !path.is_dir() { return Err("The transcript save folder is unavailable.".into()); }
+            dialog = dialog.set_directory(path);
+        }
+        let Some(file) = dialog.blocking_save_file() else { return Ok(None); };
         let path = save_destination(file.into_path().map_err(|e| e.to_string())?, "md")?;
         let mut temp = tempfile::NamedTempFile::new_in(path.parent().ok_or("Invalid destination")?).map_err(|e| e.to_string())?;
         temp.write_all(markdown.as_bytes()).map_err(|e| e.to_string())?;

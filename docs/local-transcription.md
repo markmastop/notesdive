@@ -1,6 +1,6 @@
 # Local transcription
 
-Available in the local macOS Apple Silicon build of NotesDive 0.20.0. Check GitHub Releases for publicly published installers.
+Available in the local macOS Apple Silicon build of NotesDive 0.20.1. Check GitHub Releases for publicly published installers.
 
 Open **Local transcription** using the microphone icon in the navigation rail, or from Settings. Import a recording or record your microphone, choose a language, then select **Transcribe locally**. Dutch is the default. You can review and edit the result, save it as a Markdown file, or add it to the editable Markdown note currently open in the workspace. The destination note is named on the button.
 
@@ -33,6 +33,8 @@ In **Transcription setup**, choose the `whisper-cli` and `ffmpeg` executable fil
 - **Stop recording** makes the recording available for playback and transcription. **Save recording** saves the original recorded audio container. There is a 60-minute recording limit and a 100 MB transfer limit.
 - Closing the transcription window stops the microphone. If a permission request is still pending, a late permission grant does not start recording after the window closes.
 - FFmpeg converts the selected audio into a temporary mono 16 kHz WAV before whisper.cpp processes it. Temporary conversion and output files are removed when the job finishes or is cancelled. Only one transcription runs at a time. **Cancel transcription** stops the active process. Quitting NotesDive also stops the active process.
+
+Opening the navigation voice icon captures the current local folder and subfolder as the default for **Save as Markdown**. The transcription panel displays this location; the native save dialog opens there with the suggested transcript filename. Switching to manual save from a project audio action retains its folder as the suggested location. Running jobs retain their captured destination.
 
 ## Progress, timestamps and speakers
 

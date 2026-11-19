@@ -66,7 +66,7 @@ test.beforeEach(async ({ page }) => {
         { id: "inbox", parent: "", name: "Quick sheets", isFolder: false, modified: null, pinned: false },
       ],
     };
-    const transcription = { audio: "/recordings/Team meeting.m4a", speakersAvailable: true, structured: false, updated: [] as any[], progress: { phase: "transcribing", percent: 42 }, configured: true, cancelled: false, paused: false, fail: false, finish: null as null | (() => void), requests: [] as any[], lastFilename: "", saved: "", recording: "", recordingSaved: false, model: "/local/ggml-small.bin", created: [] as any[], saveFail: false };
+    const transcription = { saveLocation: null as null | { folder: unknown; directory: unknown }, audio: "/recordings/Team meeting.m4a", speakersAvailable: true, structured: false, updated: [] as any[], progress: { phase: "transcribing", percent: 42 }, configured: true, cancelled: false, paused: false, fail: false, finish: null as null | (() => void), requests: [] as any[], lastFilename: "", saved: "", recording: "", recordingSaved: false, model: "/local/ggml-small.bin", created: [] as any[], saveFail: false };
     const research = { content: "A useful **research answer** with [a source](https://example.com/evidence).", truncated: false, connected: false, requests: [] as any[], fail: false, paused: false, finish: null as null | (() => void) };
     let id = 0;
     const callbacks: Record<number, (event: unknown) => void> = {};
@@ -184,7 +184,7 @@ test.beforeEach(async ({ page }) => {
             ] : [] };
           }
           if (command === "transcription_cancel") { transcription.cancelled = true; transcription.finish?.(); return; }
-          if (command === "transcription_save") { transcription.saved = String(args.markdown); transcription.lastFilename = String(args.filename); return `/saved/${args.filename}`; }
+          if (command === "transcription_save") { transcription.saveLocation = { folder: args.folder, directory: args.directory }; transcription.saved = String(args.markdown); transcription.lastFilename = String(args.filename); return `/saved/${args.filename}`; }
           if (command === "research_connected") return research.connected;
           if (command === "research_connect") { research.connected = true; return; }
           if (command === "research_disconnect") { research.connected = false; return; }
@@ -4584,6 +4584,10 @@ test("project audio action writes the selected subfolder and retains text when s
   await expect(page.locator(".ProseMirror")).toContainText("Reviewed text.");
   await page.getByRole("button", { name: "Local transcription", exact: true }).click();
   await expect(panel.getByRole("status", { name: "Saved transcript" })).toContainText("transcribt-20261118-1500.md");
+  await panel.getByRole("button", { name: "Close transcription" }).click();
+  await page.getByRole("button", { name: "Project overview", exact: true }).click();
+  await page.getByRole("button", { name: "Folder Fieldnotes/Ideas", exact: true }).click();
+  await action.click();
   await page.evaluate(() => { (window as any).__test.transcription.saveFail = true; });
   await panel.getByRole("button", { name: "Transcribe again into folder", exact: true }).click();
   await expect(panel.getByRole("alert")).toContainText("destination folder is unavailable");
@@ -4593,7 +4597,7 @@ test("project audio action writes the selected subfolder and retains text when s
   await expect.poll(() => page.evaluate(() => (window as any).__test.files["Ideas/transcribt-20261118-1500-2.md"]))
     .toContain("Dit is een lokaal transcript.");
   await panel.getByRole("button", { name: "Save manually instead" }).click();
-  await expect(panel.locator(".transcription-destination")).toHaveCount(0);
+  await expect(panel.locator(".transcription-destination")).toContainText("Default save folder");
   await panel.getByRole("button", { name: "Replace transcript" }).click();
   await expect(panel.getByRole("button", { name: "Replace transcript" })).toBeEnabled();
   expect(await page.evaluate(() => (window as any).__test.transcription.created.length)).toBe(2);
@@ -4641,4 +4645,30 @@ test("timestamps remain available when optional speaker analysis is not installe
   await panel.getByRole("button", { name: "Transcribe locally", exact: true }).click();
   await expect(panel.locator("textarea")).toHaveValue("Dit is een lokaal transcript.");
   expect(await page.evaluate(() => (window as any).__test.transcription.requests[0].options.speakers)).toBe(false);
+});
+
+
+test("voice save dialog defaults to the selected project subfolder", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("test-projects", JSON.stringify({ library: null, revision: "legacy", active: "audio", projects: [
+      { id: "audio", name: "Audio project", description: "", color: "blue", pinned: false, archived: false, defaultFolder: "/test/Fieldnotes", folders: ["/test/Fieldnotes"] },
+    ] }));
+  });
+  await page.goto("/"); await page.reload();
+  await page.getByRole("region", { name: "My projects" }).getByRole("button").filter({ hasText: "Audio project" }).click();
+  await page.getByRole("tab", { name: /^Files/ }).click();
+  await page.getByRole("button", { name: "Toggle folder Fieldnotes", exact: true }).click();
+  await page.getByRole("button", { name: "Folder Fieldnotes/Ideas", exact: true }).click();
+  await page.getByRole("button", { name: "Local transcription", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Local transcription" });
+  await expect(panel.locator(".transcription-destination")).toContainText("/test/Fieldnotes/Ideas");
+  await panel.getByRole("button", { name: "Choose recording", exact: true }).click();
+  await panel.getByRole("button", { name: "Transcribe locally", exact: true }).click();
+  await panel.getByRole("button", { name: "Save as Markdown", exact: true }).click();
+  expect(await page.evaluate(() => (window as any).__test.transcription.saveLocation)).toEqual({ folder: "/test/Fieldnotes", directory: "Ideas" });
+  await panel.getByRole("button", { name: "Close transcription" }).click();
+  await page.getByRole("button", { name: "Folder Fieldnotes", exact: true }).click();
+  await page.getByRole("button", { name: "Local transcription", exact: true }).click();
+  await panel.getByRole("button", { name: "Export a Markdown copy…", exact: true }).click();
+  expect(await page.evaluate(() => (window as any).__test.transcription.saveLocation)).toEqual({ folder: "/test/Fieldnotes", directory: "" });
 });

@@ -7,8 +7,9 @@ import { desktop } from "./api";
 import { audioData, formatTranscript, transcriptFilename, readTranscriptionPreference, renameSpeaker, hasRepetition, recordingExtension, recordingMimeTypes, transcriptMarkdown } from "./transcription";
 
 type Config = { whisper: string; ffmpeg: string; model: string };
-export function TranscriptionPanel({ open, close, noteName, append, destination, clearDestination, onBusy, onSaved, openSaved }: {
+export function TranscriptionPanel({ open, close, noteName, append, destination, clearDestination, onBusy, onSaved, openSaved, saveFolder }: {
   open: boolean; close: () => void; noteName: string | null; append: (markdown: string) => boolean;
+  saveFolder: TranscriptDestination | null;
   destination: TranscriptDestination | null; clearDestination: () => void; onBusy: (busy: boolean) => void; onSaved: () => void; openSaved: (folder: string, path: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -186,7 +187,7 @@ export function TranscriptionPanel({ open, close, noteName, append, destination,
   const save = async (audioOnly = false) => {
     setBusy(true); setError(""); setNotice("");
     try {
-      const path = await invoke<string | null>(audioOnly ? "transcription_save_recording" : "transcription_save", audioOnly ? {} : { markdown: transcriptMarkdown(transcriptSource, text), filename: transcriptFilename(transcriptSource) });
+      const path = await invoke<string | null>(audioOnly ? "transcription_save_recording" : "transcription_save", audioOnly ? {} : { markdown: transcriptMarkdown(transcriptSource, text), filename: transcriptFilename(transcriptSource), folder: (destination ?? saveFolder)?.folder ?? null, directory: (destination ?? saveFolder)?.directory ?? "" });
       if (path) {
         if (audioOnly) setNotice(`Recording saved: ${path}`);
         else if (saved?.note) { setExportedPath(path); setNotice(""); }
@@ -208,6 +209,7 @@ export function TranscriptionPanel({ open, close, noteName, append, destination,
       </div>}
     </fieldset>
     {destination && <p className="transcription-destination">New transcript in <strong>{destination.label}</strong><br /><small>{destination.folder}{destination.directory ? `/${destination.directory}` : ""}</small><br /><button className="text-button" disabled={locked} onClick={clearDestination}>Save manually instead</button></p>}
+    {!destination && saveFolder && <p className="transcription-destination">Default save folder <strong>{saveFolder.label}</strong><br /><small>{saveFolder.folder}{saveFolder.directory ? `/${saveFolder.directory}` : ""}</small></p>}
     {!!config.model && <label className="transcription-model">Whisper model <select aria-label="Whisper model" value={config.model} disabled={locked} onChange={(event) => void selectModel(event.target.value)}>
       {[...new Set([config.model, ...models])].map((model) => <option key={model} value={model}>{model.split(/[\\/]/).pop()}</option>)}
     </select></label>}

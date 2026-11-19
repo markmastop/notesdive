@@ -55,6 +55,7 @@ export function ProjectsView({
   create,
   transcribe,
   transcriptionBusy,
+  onTranscriptionFolder,
   addItem,
   toggle,
   onEditing,
@@ -76,6 +77,7 @@ export function ProjectsView({
   choose: () => Promise<Folder | null>;
   open: (folder: string, path: string, page?: number) => void;
   create: (folder: string, prefix?: string) => void;
+  onTranscriptionFolder: (folder: import("./transcription").TranscriptDestination | null) => void;
   transcribe: (folder: string, directory: string, label: string) => void;
   transcriptionBusy: boolean;
   addItem: (folder: string, kind: "task" | "link", text: string, url: string) => Promise<boolean>;
@@ -214,6 +216,9 @@ export function ProjectsView({
   const notePrefix = noteRoot ? fileFolder!.split("/").slice(1).join("/") : "";
   const canCreateNote = !!project?.folders.includes(noteFolder);
   const createNote = () => create(noteFolder, notePrefix ? `${notePrefix}/` : "");
+  useEffect(() => {
+    onTranscriptionFolder(canCreateNote && filter !== "remarkable" ? { folder: noteFolder, directory: notePrefix, label: `${folderLabel(noteFolder)}${notePrefix ? `/${notePrefix}` : ""}` } : null);
+  }, [noteFolder, notePrefix, canCreateNote, filter, onTranscriptionFolder]);
   const startAdding = (kind: "task" | "link") => {
     setAdding(kind); setItemText(""); setItemUrl("");
   };

@@ -280,6 +280,8 @@ export default function App() {
   const [sidebar, setSidebar] = useState(true);
   const [transcriptionBusy, setTranscriptionBusy] = useState(false);
   const [transcriptDestination, setTranscriptDestination] = useState<TranscriptDestination | null>(null);
+  const [projectTranscriptFolder, setProjectTranscriptFolder] = useState<TranscriptDestination | null>(null);
+  const [transcriptSaveFolder, setTranscriptSaveFolder] = useState<TranscriptDestination | null>(null);
   const [transcriptionOpen, setTranscriptionOpen] = useState(false);
   const [researchOpen, setResearchOpen] = useState(false);
   const [researchStarted, setResearchStarted] = useState(false);
@@ -693,6 +695,17 @@ export default function App() {
     const folder = selectedRoot && !selectedRoot.startsWith("remarkable:") ? selectedRoot : defaultDestination;
     if (folder) void createProjectNote(folder, selectedRoot === folder && parts.length ? parts.join("/") + "/" : "").catch((error) => session.report(error));
   };
+  const openTranscription = () => {
+    if (!transcriptionBusy) {
+      const [label, ...parts] = (selectedFolder ?? "").split("/");
+      const selectedRoot = scoped.rootFolders.get(label);
+      const folder = selectedRoot && !selectedRoot.startsWith("remarkable:") ? selectedRoot : defaultDestination;
+      const target = tab === "projects" ? projectTranscriptFolder : folder && !folder.startsWith("remarkable:") ? { folder, directory: selectedRoot === folder ? parts.join("/") : "", label: selectedRoot === folder ? selectedFolder ?? folder : folder } : null;
+      setTranscriptSaveFolder(target);
+      setTranscriptDestination((previous) => previous?.folder === target?.folder && previous?.directory === target?.directory ? previous : null);
+    }
+    setTranscriptionOpen(true);
+  };
   const copyNote = () => {
     setFilename(
       state.note
@@ -1080,7 +1093,7 @@ export default function App() {
               disabled={state.busy || taskBusy || libraryEditing} onClick={() => navigate(id, "project")}>{id === "projects" ? <ProjectIcon icon={selected.icon} size={20} /> : <Icon size={20} />}{id !== "projects" && badge(projectBadges[id])}</button>
           ))}
         </div>}
-        <button className="rail-button" title="Local transcription" aria-label="Local transcription" onClick={() => setTranscriptionOpen(true)}><Mic size={20} /></button>
+        <button className="rail-button" title="Local transcription" aria-label="Local transcription" onClick={openTranscription}><Mic size={20} /></button>
         <button
           className="rail-button rail-settings"
           title={libraryEditing ? "Save or cancel project settings first" : "Settings"}
@@ -1195,7 +1208,7 @@ export default function App() {
               migrate={() => libraryAction(async () => { await libraryApi.importLegacy(); })} />
             <section className="settings-folders" aria-label="Local transcription settings">
               <div className="home-section-heading"><div><h2>Local transcription</h2><p>Record your microphone or transcribe audio and video files on your computer with whisper.cpp.</p></div>
-                <button className="quiet-button" onClick={() => setTranscriptionOpen(true)}><Mic size={15} /> Open transcription</button></div>
+                <button className="quiet-button" onClick={openTranscription}><Mic size={15} /> Open transcription</button></div>
             </section>
             <section className="settings-folders" aria-label="Notes folders">
               <div className="home-section-heading">
@@ -1224,8 +1237,9 @@ export default function App() {
             reader={viewDocument ? documentReader : undefined}
             open={(folder, path, page) => void openProjectFile(folder, path, page, true).catch((error) => session.report(error))}
             create={(folder, prefix) => void createProjectNote(folder, prefix).catch((error) => session.report(error))}
+            onTranscriptionFolder={setProjectTranscriptFolder}
             transcriptionBusy={transcriptionBusy}
-            transcribe={(folder, directory, label) => { setTranscriptDestination({ folder, directory, label }); setTranscriptionOpen(true); }}
+            transcribe={(folder, directory, label) => { setTranscriptDestination({ folder, directory, label }); setTranscriptSaveFolder({ folder, directory, label }); setTranscriptionOpen(true); }}
             addItem={addProjectItem}
             toggle={toggleProjectTask} />
         ) : tab === "home" ? (
@@ -1432,7 +1446,7 @@ export default function App() {
       </main>
       <TranscriptionPanel open={transcriptionOpen} close={() => setTranscriptionOpen(false)}
         openSaved={(folder, path) => { setTranscriptionOpen(false); void openProjectFile(folder, path, undefined, true).catch((error) => session.report(error)); }}
-        destination={transcriptDestination} clearDestination={() => setTranscriptDestination(null)} onBusy={setTranscriptionBusy} onSaved={refreshFiles}
+        saveFolder={transcriptSaveFolder} destination={transcriptDestination} clearDestination={() => setTranscriptDestination(null)} onBusy={setTranscriptionBusy} onSaved={refreshFiles}
         noteName={researchNote && !state.busy && !state.conflict && !state.error ? researchNote.name : null}
         append={(markdown) => {
           const current = session.getSnapshot();
