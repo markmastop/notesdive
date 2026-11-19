@@ -14,6 +14,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Home,
+  Mic,
   Tablet,
   Settings,
   FolderKanban,
@@ -43,6 +44,7 @@ import { AssetViewer } from "./AssetViewer";
 import { DocumentSession } from "./session";
 import { watchFinderFiles } from "./finderFiles";
 import { Editor } from "./Editor";
+import { TranscriptionPanel } from "./TranscriptionPanel";
 import { ResearchPanel } from "./ResearchPanel";
 import { ResearchSidebar } from "./ResearchSidebar";
 import { RichEditor } from "./RichEditor";
@@ -275,6 +277,7 @@ export default function App() {
     });
   };
   const [sidebar, setSidebar] = useState(true);
+  const [transcriptionOpen, setTranscriptionOpen] = useState(false);
   const [researchOpen, setResearchOpen] = useState(false);
   const [researchStarted, setResearchStarted] = useState(false);
   const researchToggle = useRef<HTMLButtonElement>(null);
@@ -1074,6 +1077,7 @@ export default function App() {
               disabled={state.busy || taskBusy || libraryEditing} onClick={() => navigate(id, "project")}>{id === "projects" ? <ProjectIcon icon={selected.icon} size={20} /> : <Icon size={20} />}{id !== "projects" && badge(projectBadges[id])}</button>
           ))}
         </div>}
+        <button className="rail-button" title="Local transcription" aria-label="Local transcription" onClick={() => setTranscriptionOpen(true)}><Mic size={20} /></button>
         <button
           className="rail-button rail-settings"
           title={libraryEditing ? "Save or cancel project settings first" : "Settings"}
@@ -1186,6 +1190,10 @@ export default function App() {
               forget={(path) => libraryAction(() => libraryApi.forget(path))}
               reload={() => libraryAction(async () => {})}
               migrate={() => libraryAction(async () => { await libraryApi.importLegacy(); })} />
+            <section className="settings-folders" aria-label="Local transcription settings">
+              <div className="home-section-heading"><div><h2>Local transcription</h2><p>Record your microphone or transcribe audio and video files on your computer with whisper.cpp.</p></div>
+                <button className="quiet-button" onClick={() => setTranscriptionOpen(true)}><Mic size={15} /> Open transcription</button></div>
+            </section>
             <section className="settings-folders" aria-label="Notes folders">
               <div className="home-section-heading">
                 <div><h2>Notes folders</h2><p>Open a folder in All files. Removing a shortcut leaves its files on disk.</p></div>
@@ -1417,6 +1425,15 @@ export default function App() {
           </section>
         )}
       </main>
+      <TranscriptionPanel open={transcriptionOpen} close={() => setTranscriptionOpen(false)}
+        noteName={researchNote && !state.busy && !state.conflict && !state.error ? researchNote.name : null}
+        append={(markdown) => {
+          const current = session.getSnapshot();
+          if (!researchNote || current.busy || current.conflict || current.error
+            || JSON.stringify([current.folder?.path, current.note?.path]) !== researchNote.id) return false;
+          session.edit(`${current.text}${current.text.endsWith("\n\n") ? "" : current.text.endsWith("\n") ? "\n" : "\n\n"}${markdown}`);
+          return true;
+        }} />
       <ResearchSidebar hidden={!researchOpen}
         onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); closeResearch(); } }}>
         {researchStarted && <ResearchPanel noteId={researchNote?.id ?? null} noteName={researchNote?.name ?? null}

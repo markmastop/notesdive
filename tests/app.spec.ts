@@ -66,6 +66,7 @@ test.beforeEach(async ({ page }) => {
         { id: "inbox", parent: "", name: "Quick sheets", isFolder: false, modified: null, pinned: false },
       ],
     };
+    const transcription = { configured: true, cancelled: false, paused: false, fail: false, finish: null as null | (() => void), requests: [] as any[], saved: "", recording: "", recordingSaved: false };
     const research = { content: "A useful **research answer** with [a source](https://example.com/evidence).", truncated: false, connected: false, requests: [] as any[], fail: false, paused: false, finish: null as null | (() => void) };
     let id = 0;
     const callbacks: Record<number, (event: unknown) => void> = {};
@@ -148,6 +149,19 @@ test.beforeEach(async ({ page }) => {
               { title: "Invalid link", url: "javascript:alert(1)", excerpt: "" },
             ];
           }
+          if (command === "transcription_config") return { whisper: "/local/whisper-cli", ffmpeg: "/local/ffmpeg", model: transcription.configured ? "/local/ggml-small.bin" : "" };
+          if (command === "transcription_choose") { if (args.kind === "model") transcription.configured = true; return args.kind === "audio" ? "/recordings/Team meeting.m4a" : "/local/ggml-small.bin"; }
+          if (command === "transcription_recording") { transcription.recording = String(args.data); return "/temp/microphone.webm"; }
+          if (command === "transcription_save_recording") { transcription.recordingSaved = true; return "/saved/recording.webm"; }
+          if (command === "transcription_start") {
+            transcription.requests.push(args); transcription.cancelled = false;
+            if (transcription.paused) await new Promise<void>((resolve) => { transcription.finish = resolve; });
+            if (transcription.cancelled) throw "Transcription cancelled.";
+            if (transcription.fail) throw "whisper.cpp failed: invalid model";
+            return "Dit is een lokaal transcript.";
+          }
+          if (command === "transcription_cancel") { transcription.cancelled = true; transcription.finish?.(); return; }
+          if (command === "transcription_save") { transcription.saved = String(args.markdown); return "/saved/transcript.md"; }
           if (command === "research_connected") return research.connected;
           if (command === "research_connect") { research.connected = true; return; }
           if (command === "research_disconnect") { research.connected = false; return; }
@@ -347,6 +361,7 @@ test.beforeEach(async ({ page }) => {
       },
       __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
       __test: {
+        transcription,
         research,
         directories,
         scans,
@@ -4407,4 +4422,96 @@ test("research shows waiting time and scrolls a substantive follow-up into view"
   await expect(answer.getByRole("heading")).toBeInViewport();
   await expect(panel.getByText("Waiting for OpenRouter", { exact: false })).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__test.research.requests.length)).toBe(2);
+});
+
+
+test("local transcription imports, edits, saves and retains its session", async ({ page }, testInfo) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Local transcription", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Local transcription" });
+  await panel.getByRole("button", { name: "Choose recording", exact: true }).click();
+  await panel.getByRole("button", { name: "Transcribe locally", exact: true }).click();
+  await expect(panel.getByLabel("Transcript · Team meeting.m4a")).toHaveValue("Dit is een lokaal transcript.");
+  await panel.getByLabel("Transcript · Team meeting.m4a").fill("Reviewed transcript.");
+  await panel.getByRole("button", { name: "Save as Markdown" }).click();
+  expect(await page.evaluate(() => (window as any).__test.transcription.saved)).toBe("# Transcript — Team meeting\n\nReviewed transcript.\n");
+  await page.screenshot({ path: testInfo.outputPath("local-transcription.png") });
+  await panel.getByRole("button", { name: "Close transcription" }).click();
+  await page.getByRole("button", { name: "Local transcription", exact: true }).click();
+  await expect(panel.getByLabel("Transcript · Team meeting.m4a")).toHaveValue("Reviewed transcript.");
+  await page.evaluate(() => { (window as any).__test.transcription.paused = true; });
+  await panel.getByRole("button", { name: "Replace transcript" }).click();
+  await panel.getByRole("button", { name: "Cancel transcription" }).click();
+  await expect(panel.getByRole("alert")).toHaveText("Transcription cancelled.");
+  await expect(panel.getByLabel("Transcript · Team meeting.m4a")).toHaveValue("Reviewed transcript.");
+  await panel.getByRole("button", { name: "Close transcription" }).click();
+  await page.getByRole("button", { name: "All files", exact: true }).click();
+  await page.getByRole("button", { name: "Welcome", exact: true }).click();
+  await page.getByRole("button", { name: "Local transcription", exact: true }).click();
+  await panel.getByRole("button", { name: "Add to Welcome.md", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__test.files["Welcome.md"]))
+    .toContain("# Transcript — Team meeting\n\nReviewed transcript.");
+});
+
+test("microphone recording releases the microphone on close and can be saved and transcribed", async ({ page }) => {
+  await page.addInitScript(() => {
+    const track = { stop: () => { (window as any).__micStopped = true; } };
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [track] }) } });
+    class Recorder {
+      static isTypeSupported() { return true; }
+      state = "inactive"; mimeType = "audio/webm;codecs=opus";
+      ondataavailable: any; onstop: any;
+      start() { this.state = "recording"; }
+      stop() { this.state = "inactive"; this.ondataavailable?.({ data: new Blob(["microphone audio"]) }); this.onstop?.(); }
+    }
+    Object.defineProperty(window, "MediaRecorder", { configurable: true, value: Recorder });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Local transcription", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Local transcription" });
+  await panel.getByRole("button", { name: "Record microphone" }).click();
+  await expect(panel.getByRole("button", { name: "Stop recording" })).toBeVisible();
+  await panel.getByRole("button", { name: "Close transcription" }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__micStopped)).toBe(true);
+  await page.getByRole("button", { name: "Local transcription", exact: true }).click();
+  await panel.getByRole("button", { name: "Save recording", exact: true }).click();
+  expect(await page.evaluate(() => (window as any).__test.transcription.recordingSaved)).toBe(true);
+  await panel.getByRole("button", { name: "Transcribe locally", exact: true }).click();
+  await expect(panel.locator("textarea")).toHaveValue("Dit is een lokaal transcript.");
+  expect(await page.evaluate(() => (window as any).__test.transcription.requests[0].audio)).toBe("/temp/microphone.webm");
+});
+
+
+test("transcription requires setup and retains the reviewed text on engine failure", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { (window as any).__test.transcription.configured = false; });
+  await page.getByRole("button", { name: "Local transcription", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Local transcription" });
+  await panel.getByRole("button", { name: "Choose recording", exact: true }).click();
+  await expect(panel.getByRole("button", { name: "Transcribe locally" })).toBeDisabled();
+  await panel.getByRole("button", { name: "Choose GGML model" }).click();
+  await panel.getByRole("button", { name: "Transcribe locally" }).click();
+  await panel.locator("textarea").fill("Keep this reviewed text.");
+  await page.evaluate(() => { (window as any).__test.transcription.fail = true; });
+  await panel.getByRole("button", { name: "Replace transcript" }).click();
+  await expect(panel.getByRole("alert")).toContainText("invalid model");
+  await expect(panel.locator("textarea")).toHaveValue("Keep this reviewed text.");
+});
+
+test("closing transcription while microphone permission is pending prevents late recording", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: () => new Promise((resolve) => {
+      (window as any).__grantMic = () => resolve({ getTracks: () => [{ stop: () => { (window as any).__micStopped = true; } }] });
+    }) } });
+    Object.defineProperty(window, "MediaRecorder", { configurable: true, value: class { constructor() { (window as any).__recorderStarted = true; } } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Local transcription", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Local transcription" });
+  await panel.getByRole("button", { name: "Record microphone" }).click();
+  await expect(panel.getByRole("button", { name: "Waiting for microphone…" })).toBeVisible();
+  await panel.getByRole("button", { name: "Close transcription" }).click();
+  await page.evaluate(() => (window as any).__grantMic());
+  await expect.poll(() => page.evaluate(() => (window as any).__micStopped)).toBe(true);
+  expect(await page.evaluate(() => (window as any).__recorderStarted)).toBeUndefined();
 });

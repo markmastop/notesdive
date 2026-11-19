@@ -22,7 +22,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: asset: http://asset.localhost; connect-src ipc: http://ipc.localhost https://api.github.com; font-src 'self'; object-src 'none'; frame-src 'self'; base-uri 'self'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: asset: http://asset.localhost; connect-src ipc: http://ipc.localhost https://api.github.com; media-src 'self' blob:; font-src 'self'; object-src 'none'; frame-src 'self'; base-uri 'self'"
     }
   },
   "bundle": {
@@ -62,7 +62,8 @@
       "../licenses/remarkable-rm-LICENSE.txt": "remarkable-rm-LICENSE.txt"
     },
     "macOS": {
-      "signingIdentity": "-"
+      "signingIdentity": "-",
+      "entitlements": "Entitlements.plist"
     }
   }
 }

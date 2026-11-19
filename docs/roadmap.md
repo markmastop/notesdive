@@ -50,7 +50,7 @@ Only the original single-page notebooks created through this sync are updated. U
 
 Record or import audio into a project's chosen attachments folder, with a linked Markdown note for context. Start with recording, pause, playback and recovery after an interrupted recording. Request microphone access when recording is first used.
 
-**Exploring:** local transcription, language selection and timestamps. The original audio remains in your files.
+**Implemented in development (unreleased):** local audio/video transcription with whisper.cpp, language selection, microphone recording, editable transcripts and Markdown export. See [local transcription](local-transcription.md) for setup and limitations. Imported audio remains unchanged. Timestamps and speaker identification remain future work.
 
 ## Local history
 
