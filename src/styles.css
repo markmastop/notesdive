@@ -750,6 +750,14 @@ button svg {
   border-radius: 13px;
   box-shadow: 0 20px 100px #1e301b26;
 }
+.pdf-orientation-dialog {
+  width: 350px;
+  max-width: calc(100vw - 32px);
+  color: #3b3733;
+}
+.pdf-orientation-dialog::backdrop { background: #25302238; backdrop-filter: blur(4px); }
+.pdf-orientation-dialog label { margin-top: 18px; }
+.pdf-orientation-dialog select { width: 100%; padding: 8px; }
 .modal-icon {
   color: #917252;
   margin-bottom: 18px;

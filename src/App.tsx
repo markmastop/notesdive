@@ -49,7 +49,7 @@ import { TranscriptionPanel } from "./TranscriptionPanel";
 import { ResearchPanel } from "./ResearchPanel";
 import { ResearchSidebar } from "./ResearchSidebar";
 import { RichEditor } from "./RichEditor";
-import { exportPdf } from "./pdfExport";
+import { exportPdf, suggestedMarkdownPdfOrientation, type PdfOrientation } from "./pdfExport";
 import { renderMarkdown } from "./markdown";
 import { isMarp } from "./isMarp";
 import { openWebLink } from "./webLinks";
@@ -113,6 +113,8 @@ export default function App() {
   const [tab, setTab] = useState<Page>("home");
   const [exporting, setExporting] = useState(false);
   const [pdfHeader, setPdfHeader] = useState<HTMLDivElement | null>(null);
+  const pdfOrientationDialog = useRef<HTMLDialogElement>(null);
+  const [pdfOrientation, setPdfOrientation] = useState<PdfOrientation>("portrait");
   const documentExport = useRef<AbortController | null>(null);
   const [viewDocument, setViewDocument] = useState(false);
   const [noteDestination, setNoteDestination] = useState("");
@@ -814,7 +816,7 @@ export default function App() {
     loading: projectScope.loading, cloudLoading: remarkableScope.loading || remarkableScope.tasksLoading, error: projectScope.error,
   };
 
-  const exportDocument = async () => {
+  const exportDocument = async (orientation?: PdfOrientation) => {
     if (exporting) return;
     const controller = new AbortController();
     documentExport.current = controller;
@@ -828,18 +830,27 @@ export default function App() {
           const { exportMarpPdf } = await import("./marpPdf");
           await exportMarpPdf({ text: state.text, folder: state.folder.path, notePath: state.note.path, library: projects.library ?? null, signal: controller.signal });
         } else await exportPdf({ title: basename(state.note.path), documentName: state.note.path.split("/").pop(),
-          markdown: state.text, folder: state.folder.path, notePath: state.note.path, source: null, signal: controller.signal });
+          markdown: state.text, folder: state.folder.path, notePath: state.note.path, source: null, signal: controller.signal, orientation });
       }
     } catch (error) { if (!controller.signal.aborted) session.report(error); }
     finally { if (documentExport.current === controller) { documentExport.current = null; setExporting(false); } }
   };
   useEffect(() => {
-    return () => { documentExport.current?.abort(); };
+    const dialog = pdfOrientationDialog.current;
+    return () => {
+      dialog?.close();
+      documentExport.current?.abort();
+    };
   }, [state.folder?.path, state.note?.path, assetSelection?.folder, assetSelection?.path, viewDocument]);
   const documentPdfButton = <button className="quiet-button document-pdf-button" aria-label="Export PDF"
     title={marp && !assetSelection ? "Download all slides as PDF, including the presentation theme" : "Download this document as PDF"}
     disabled={exporting || state.busy || assetLoading || !!assetError || (!!assetSelection && !asset)}
-    onClick={() => void exportDocument()}>{exporting ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />}<span>{exporting ? "Preparing…" : "PDF"}</span></button>;
+    onClick={() => {
+      if (!assetSelection && state.note && !marp) {
+        setPdfOrientation(suggestedMarkdownPdfOrientation(state.text));
+        pdfOrientationDialog.current?.showModal();
+      } else void exportDocument();
+    }}>{exporting ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />}<span>{exporting ? "Preparing…" : "PDF"}</span></button>;
   const documentVisible = (tab === "notes" || tab === "projects") && viewDocument && (!!remarkableSelection || !!assetSelection || !!state.note);
 
   const researchNote = documentVisible && !remarkableSelection && !assetSelection && !marp && state.note && state.folder
@@ -1478,6 +1489,27 @@ export default function App() {
           <Search size={16} /><span>Research</span>{researchOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
         </button>
       </div>
+
+      <dialog ref={pdfOrientationDialog} className="modal pdf-orientation-dialog" aria-labelledby="pdf-orientation-title"
+        onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}>
+        <form onSubmit={(event) => {
+          event.preventDefault();
+          pdfOrientationDialog.current?.close();
+          void exportDocument(pdfOrientation);
+        }}>
+          <h2 id="pdf-orientation-title">PDF page orientation</h2>
+          <label htmlFor="pdf-orientation">A4 orientation</label>
+          <select id="pdf-orientation" value={pdfOrientation}
+            onChange={(event) => setPdfOrientation(event.target.value === "landscape" ? "landscape" : "portrait")}>
+            <option value="portrait">Portrait</option>
+            <option value="landscape">Landscape</option>
+          </select>
+          <div className="modal-actions">
+            <button type="button" onClick={() => pdfOrientationDialog.current?.close()}>Cancel</button>
+            <button type="submit" className="primary-button">Continue</button>
+          </div>
+        </form>
+      </dialog>
 
       {modal && (
         <div

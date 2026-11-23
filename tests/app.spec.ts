@@ -2117,7 +2117,17 @@ test("PDF export generates selectable Markdown text with document name", async (
   await expect(page.locator(".notes-reader-header").getByRole("button", { name: "Export PDF", exact: true })).toBeVisible();
   await expect(page.locator(".topbar").getByRole("button", { name: "Export PDF", exact: true })).toBeHidden();
   await page.getByRole("button", { name: "Export PDF", exact: true }).click();
+  const orientation = page.getByRole("dialog", { name: "PDF page orientation" });
+  await expect(orientation.getByLabel("A4 orientation")).toHaveValue("portrait");
+  await page.keyboard.press("Escape");
+  await expect(orientation).toBeHidden();
+  expect(await page.evaluate(() => Boolean((window as any).__test.exportedPdf))).toBe(false);
+  await page.getByRole("button", { name: "Export PDF", exact: true }).click();
+  await orientation.getByLabel("A4 orientation").selectOption("landscape");
+  await orientation.getByRole("button", { name: "Continue" }).click();
   const pdf = await exportedPdf(page);
+  expect(pdf.pages[0].width).toBeCloseTo(841.89, 1);
+  expect(pdf.pages[0].height).toBeCloseTo(595.28, 1);
   expect(pdf.filename).toMatch(/^Welcome_\d{8}\.pdf$/);
   expect(pdf.pages[0].text).toContain("A little room to think");
   expect(pdf.pages[0].text).toContain("Good ideas");
@@ -3900,6 +3910,7 @@ test("project workspace tabs browse trees and edit documents inline", async ({ p
   await expect.poll(() => page.evaluate(() => (window as any).__test.files["Ideas/Deep/Project draft.md"])).toContain("Edited inside the project.");
   await expect(reader.locator(".notes-reader-header").getByRole("button", { name: "Export PDF", exact: true })).toBeVisible();
   await reader.getByRole("button", { name: "Export PDF", exact: true }).click();
+  await page.getByRole("dialog", { name: "PDF page orientation" }).getByRole("button", { name: "Continue" }).click();
   const documentPdf = await exportedPdf(page);
   expect(documentPdf.filename).toMatch(/^Project_draft_\d{8}\.pdf$/);
   const pdfText = documentPdf.pages.map((sheet) => sheet.text).join(" ");

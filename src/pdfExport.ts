@@ -5,6 +5,21 @@ import { localImageData } from "./localImages";
 import { pdfFilename } from "./pdfFilename";
 import type { Content, TDocumentDefinitions } from "pdfmake/interfaces";
 
+export type PdfOrientation = "portrait" | "landscape";
+
+function tableColumns(table: HTMLTableElement) {
+  return Math.max(0, ...Array.from(table.rows, (row) =>
+    Array.from(row.cells).reduce((sum, cell) => sum + cell.colSpan, 0)));
+}
+
+export function suggestedMarkdownPdfOrientation(markdown: string): PdfOrientation {
+  const content = document.createElement("div");
+  content.innerHTML = renderMarkdown(markdown);
+  return Array.from(content.querySelectorAll("table")).some((table) => tableColumns(table) > 5)
+    ? "landscape"
+    : "portrait";
+}
+
 // Convert a detached snapshot into a real PDF; no print dialog or external service.
 export async function exportPdf(options: {
   title: string;
@@ -14,6 +29,7 @@ export async function exportPdf(options: {
   notePath?: string;
   source: HTMLElement | null;
   signal?: AbortSignal;
+  orientation?: PdfOrientation;
 }) {
   const root = document.createElement("article");
 
@@ -107,7 +123,7 @@ export async function exportPdf(options: {
   });
   root.querySelectorAll<HTMLTableElement>("table").forEach((table) => {
     if (!table.rows.length) { table.remove(); return; }
-    const columns = Math.max(...Array.from(table.rows).map((row) => Array.from(row.cells).reduce((sum, cell) => sum + cell.colSpan, 0)));
+    const columns = tableColumns(table);
     if (columns > 5) {
       wideTable = true;
       table.style.fontSize = "9pt";
@@ -119,7 +135,7 @@ export async function exportPdf(options: {
   const documentName = options.documentName || options.notePath?.split("/").pop() || options.title;
   const definition: TDocumentDefinitions = {
     pageSize: "A4",
-    pageOrientation: wideTable ? "landscape" : "portrait",
+    pageOrientation: options.orientation ?? (wideTable ? "landscape" : "portrait"),
     pageMargins: [51, 51, 51, 65],
     info: { title: documentName, creator: "NotesDive", creationDate: generatedAt },
     defaultStyle: { font: "Roboto", fontSize: 10.5, lineHeight: 1.35, color: "#4f4437" },
