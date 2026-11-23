@@ -4,6 +4,10 @@ Available in the local macOS Apple Silicon build of NotesDive 0.20.1. Check GitH
 
 Open **Local transcription** using the microphone icon in the navigation rail, or from Settings. Import a recording or record your microphone, choose a language, then select **Transcribe locally**. Dutch is the default. You can review and edit the result, save it as a Markdown file, or add it to the editable Markdown note currently open in the workspace. The destination note is named on the button.
 
+## QuickTime recordings
+
+Choose recording accepts `.m4a` audio and `.mov` video, plus `.qt` and `.qta` filenames from version 0.21.5. FFmpeg detects the actual media contents and extracts the audio track before local transcription. A supported filename does not guarantee a decodable recording: the file must contain audio in a format supported by the installed FFmpeg. Original files are preserved.
+
 ## Create a transcript in the current project folder
 
 In a project overview, use the audio icon beside New note, New todo and New link. The selected local folder (including its subfolder) is captured as the destination and shown in the transcription window. Choose a recording or record your microphone, then choose **Transcribe into folder**. NotesDive creates a Markdown transcript there when processing finishes, even if the transcription window has been closed. It does not change the destination when you navigate elsewhere during processing.

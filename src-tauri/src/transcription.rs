@@ -103,7 +103,7 @@ pub async fn transcription_choose(app: tauri::AppHandle, kind: String) -> Result
     tauri::async_runtime::spawn_blocking(move || {
         let mut dialog = app.dialog().file();
         dialog = match kind.as_str() {
-            "audio" => dialog.set_title("Choose an audio or video recording").add_filter("Recordings", &["wav", "mp3", "m4a", "mp4", "ogg", "flac", "webm", "aac", "mov", "aiff", "opus"]),
+            "audio" => dialog.set_title("Choose an audio or video recording").add_filter("Recordings", &["wav", "mp3", "m4a", "mp4", "ogg", "flac", "webm", "aac", "mov", "qt", "qta", "aiff", "opus"]),
             "model" => dialog.set_title("Choose a whisper.cpp GGML model").add_filter("GGML model", &["bin"]),
             "whisper" => dialog.set_title("Choose the whisper-cli executable"),
             "ffmpeg" => dialog.set_title("Choose the ffmpeg executable"),
