@@ -10,7 +10,7 @@ export const researchApi = {
   connect: (apiKey: string): Promise<void> => invoke("research_connect", { apiKey }),
   disconnect: (): Promise<void> => invoke("research_disconnect"),
   models: (): Promise<ResearchModel[]> => invoke("research_models"),
-  ask: (model: string, messages: ResearchMessage[], provider: ResearchProvider = "openrouter"): Promise<ResearchAnswer> => provider === "local" ? invoke("local_ai_ask", { id: model, messages }) : invoke("research_ask", { model, messages }),
+  ask: (model: string, messages: ResearchMessage[], provider: ResearchProvider = "openrouter", contextTokens?: number): Promise<ResearchAnswer> => provider === "local" ? invoke("local_ai_ask", { id: model, messages, contextTokens }) : invoke("research_ask", { model, messages }),
 };
 export function researchSource(title: string, url: string, excerpt: string): ResearchSource {
   const safe = webUrl(url.trim());

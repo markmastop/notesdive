@@ -9,14 +9,21 @@ use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 type Result<T> = std::result::Result<T, String>;
 
-struct Model { id: &'static str, name: &'static str, repo: &'static str, revision: &'static str, file: &'static str, size: u64, sha: &'static str, memory: &'static str }
-const MODELS: [Model; 2] = [
-    Model { id: "qwen3-4b", name: "Qwen3 4B · Compact", repo: "Qwen3-4B-GGUF", revision: "bc640142c66e1fdd12af0bd68f40445458f3869b", file: "Qwen3-4B-Q4_K_M.gguf", size: 2497280256, sha: "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5", memory: "8 GB minimum; 16 GB recommended" },
-    Model { id: "qwen3-8b", name: "Qwen3 8B · Larger", repo: "Qwen3-8B-GGUF", revision: "7c41481f57cb95916b40956ab2f0b139b296d974", file: "Qwen3-8B-Q4_K_M.gguf", size: 5027783488, sha: "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785", memory: "16 GB minimum; 24 GB recommended" },
+struct Model { id: &'static str, name: &'static str, repo: &'static str, revision: &'static str, file: &'static str, size: u64, sha: &'static str, memory: &'static str, context_sizes: &'static [usize] }
+const MODELS: [Model; 3] = [
+    Model {
+        id: "qwen3.5-4b", name: "Qwen3.5 4B · Recommended", repo: "ggml-org/Qwen3.5-4B-GGUF",
+        revision: "8d43d974efc48399cb58957ad49c8b26bf5a109c", file: "Qwen3.5-4B-Q4_K_M.gguf",
+        size: 3032091584, sha: "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14",
+        memory: "Tested on a Mac with 16 GB", context_sizes: &[16_384, 32_768],
+    },
+    Model { id: "qwen3-4b", name: "Qwen3 4B · Compact", repo: "Qwen/Qwen3-4B-GGUF", revision: "bc640142c66e1fdd12af0bd68f40445458f3869b", file: "Qwen3-4B-Q4_K_M.gguf", size: 2497280256, sha: "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5", memory: "8 GB minimum; 16 GB recommended", context_sizes: &[8_192] },
+    Model { id: "qwen3-8b", name: "Qwen3 8B · Larger", repo: "Qwen/Qwen3-8B-GGUF", revision: "7c41481f57cb95916b40956ab2f0b139b296d974", file: "Qwen3-8B-Q4_K_M.gguf", size: 5027783488, sha: "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785", memory: "16 GB minimum; 24 GB recommended", context_sizes: &[8_192] },
 ];
 fn model(id: &str) -> Result<&'static Model> { MODELS.iter().find(|m| m.id == id).ok_or("Unknown local model.".into()) }
 #[derive(Serialize)]
-pub struct ModelStatus { id: String, name: String, bytes: u64, memory: String, installed: bool, runtime: bool }
+#[serde(rename_all = "camelCase")]
+pub struct ModelStatus { id: String, name: String, bytes: u64, memory: String, installed: bool, runtime: bool, context_sizes: &'static [usize] }
 #[derive(Default, Clone, Serialize)]
 pub struct Progress { phase: String, received: u64, total: u64, content: String }
 #[derive(Default)]
@@ -63,7 +70,7 @@ fn installed(path: &Path, m: &Model) -> bool { fs::metadata(path).is_ok_and(|x| 
 #[tauri::command]
 pub fn local_ai_models(app: tauri::AppHandle) -> Result<Vec<ModelStatus>> {
     let root = models_dir(&app)?; let available = runtime(&app).is_ok();
-    Ok(MODELS.iter().map(|m| ModelStatus { id:m.id.into(), name:m.name.into(), bytes:m.size, memory:m.memory.into(), installed:installed(&root.join(m.file), m), runtime:available }).collect())
+    Ok(MODELS.iter().map(|m| ModelStatus { id:m.id.into(), name:m.name.into(), bytes:m.size, memory:m.memory.into(), installed:installed(&root.join(m.file), m), runtime:available, context_sizes:m.context_sizes }).collect())
 }
 #[tauri::command]
 pub fn local_ai_progress(state: tauri::State<'_, LocalAiState>) -> Result<Progress> {
@@ -80,10 +87,10 @@ fn verify(path: &Path, m: &Model, job: &Job) -> Result<()> {
     let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
     let mut hash = Sha256::new(); let mut buffer = vec![0; 1024 * 1024];
     loop { job.check()?; let n = file.read(&mut buffer).map_err(|e| e.to_string())?; if n == 0 { break; } hash.update(&buffer[..n]); }
-    if format!("{:x}", hash.finalize()) != m.sha { return Err("Model checksum mismatch. Remove the file and download the official model again.".into()); }
+    if format!("{:x}", hash.finalize()) != m.sha { return Err("Model checksum mismatch. Remove the file and download the matching model again.".into()); }
     Ok(())
 }
-fn download_url(m: &Model) -> String { format!("https://huggingface.co/Qwen/{}/resolve/{}/{}", m.repo, m.revision, m.file) }
+fn download_url(m: &Model) -> String { format!("https://huggingface.co/{}/resolve/{}/{}", m.repo, m.revision, m.file) }
 async fn download(root: &Path, m: &'static Model, job: &Arc<Job>) -> Result<()> {
     fs::create_dir_all(root).map_err(|e| e.to_string())?;
     // Only this explicit action may access the network while local mode is enabled.
@@ -99,7 +106,7 @@ async fn download(root: &Path, m: &'static Model, job: &Arc<Job>) -> Result<()> 
             _ = tokio::time::sleep(Duration::from_millis(150)) => {}
         }
     };
-    if !response.status().is_success() { return Err("The Qwen download is unavailable. Try again later or import an official model file.".into()); }
+    if !response.status().is_success() { return Err("The Qwen download is unavailable. Try again later or import the matching model file.".into()); }
     let mut file = tempfile::NamedTempFile::new_in(root).map_err(|e| e.to_string())?;
     job.phase("downloading");
     { let mut p = job.progress.lock().map_err(|e| e.to_string())?; p.total = m.size; }
@@ -144,7 +151,7 @@ pub async fn local_ai_import(app: tauri::AppHandle, state: tauri::State<'_, Loca
 }
 fn job_check_import(source: &Path, root: &Path, m: &Model, job: &Job) -> Result<()> {
     fs::create_dir_all(root).map_err(|e| e.to_string())?;
-    if !installed(source, m) { return Err("Choose the official Q4_K_M file for the selected Qwen model.".into()); }
+    if !installed(source, m) { return Err("Choose the matching Q4_K_M file for the selected Qwen model.".into()); }
     job.phase("importing");
     let mut source = fs::File::open(source).map_err(|e| e.to_string())?;
     let mut target = tempfile::NamedTempFile::new_in(root).map_err(|e| e.to_string())?;
@@ -161,7 +168,15 @@ pub fn local_ai_remove(app: tauri::AppHandle, state: tauri::State<'_, LocalAiSta
     match fs::remove_file(root.join(m.file)) { Ok(()) => Ok(()), Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(e) => Err(e.to_string()) }
 }
 
-const CONTEXT: usize = 8192;
+fn context_size(model: &Model, requested: Option<usize>) -> Result<usize> {
+    let size = requested.unwrap_or(model.context_sizes[0]);
+    if model.context_sizes.contains(&size) {
+        Ok(size)
+    } else {
+        Err("This context size is unavailable for the selected local model.".into())
+    }
+}
+
 const OUTPUT: usize = 2048;
 fn local_client() -> Result<Client> {
     Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).connect_timeout(Duration::from_secs(2))
@@ -187,8 +202,11 @@ fn stream_line(line: &[u8], content: &mut String, truncated: &mut bool) -> Resul
     if value.pointer("/choices/0/finish_reason").and_then(Value::as_str) == Some("length") { *truncated = true; }
     Ok(false)
 }
-async fn generate(executable: &Path, weights: &Path, m: &'static Model, messages: &[Message], job: &Arc<Job>) -> Result<Answer> {
-    let messages = history(messages)?;
+async fn generate(executable: &Path, weights: &Path, m: &'static Model, messages: &[Message], context_tokens: Option<usize>, job: &Arc<Job>) -> Result<Answer> {
+    let context = context_size(m, context_tokens)?;
+    // Allow longer UTF-8 notes through the transport guard. The tokenizer
+    // below enforces the actual prompt budget, including conversation history.
+    let messages = history(messages, if context > 8_192 { 512_000 } else { 64_000 })?;
     let verify_path = weights.to_path_buf(); let work = job.clone();
     tauri::async_runtime::spawn_blocking(move || verify(&verify_path, m, &work)).await.map_err(|e| e.to_string())??;
     job.check()?; job.phase("loading");
@@ -200,7 +218,7 @@ async fn generate(executable: &Path, weights: &Path, m: &'static Model, messages
         let mut slot = job.child.lock().map_err(|e| e.to_string())?; job.check()?;
         *slot = Some(Command::new(executable).env_clear().current_dir(temporary.path())
             .args(["--model"]).arg(weights).args(["--host", "127.0.0.1", "--port", &port.to_string(), "--api-key-file"]).arg(&key_file)
-            .args(["--offline", "--no-webui", "--no-slots", "--no-agent", "--no-webui-mcp-proxy", "--no-context-shift", "--ctx-size", &CONTEXT.to_string(), "--parallel", "1", "--cache-ram", "0", "--reasoning", "off", "--reasoning-budget", "0", "--jinja"])
+            .args(["--offline", "--no-webui", "--no-slots", "--no-agent", "--no-webui-mcp-proxy", "--no-context-shift", "--ctx-size", &context.to_string(), "--parallel", "1", "--cache-ram", "0", "--reasoning", "off", "--reasoning-budget", "0", "--jinja"])
             .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|_| "Could not start bundled local AI. Reinstall NotesDive if the runtime is damaged.")?);
     }
     let client = local_client()?; let base = format!("http://127.0.0.1:{port}");
@@ -217,8 +235,13 @@ async fn generate(executable: &Path, weights: &Path, m: &'static Model, messages
     job.check()?;
     let prompt = template["prompt"].as_str().ok_or("The local model has no usable chat template.")?;
     let tokens = json_response(client.post(format!("{base}/tokenize")).bearer_auth(&key).json(&json!({"content":prompt,"add_special":true}))).await?;
-    if tokens["tokens"].as_array().ok_or("Could not measure the local context.")?.len() + OUTPUT + 32 > CONTEXT {
-        return Err("This conversation or note is too long for the local model's context. Shorten the text or start a new conversation. Nothing was truncated or sent to the cloud.".into());
+    if tokens["tokens"].as_array().ok_or("Could not measure the local context.")?.len() + OUTPUT + 32 > context {
+        let guidance = if context == 16_384 && m.context_sizes.contains(&32_768) {
+            "Choose 32k under Local context in AI settings, shorten the note, or start a new conversation."
+        } else {
+            "Shorten the text or start a new conversation."
+        };
+        return Err(format!("This conversation or note is too long for the local model's context. {guidance} Nothing was truncated or sent to the cloud."));
     }
     job.check()?; job.phase("generating");
     let mut response = client.post(format!("{base}/v1/chat/completions")).bearer_auth(&key)
@@ -245,10 +268,10 @@ async fn generate(executable: &Path, weights: &Path, m: &'static Model, messages
     Ok(Answer { content, model:m.id.into(), truncated })
 }
 #[tauri::command]
-pub async fn local_ai_ask(app: tauri::AppHandle, state: tauri::State<'_, LocalAiState>, id: String, messages: Vec<Message>) -> Result<Answer> {
-    let m = model(&id)?; history(&messages)?;
+pub async fn local_ai_ask(app: tauri::AppHandle, state: tauri::State<'_, LocalAiState>, id: String, messages: Vec<Message>, context_tokens: Option<usize>) -> Result<Answer> {
+    let m = model(&id)?;
     let executable = runtime(&app)?; let weights = models_dir(&app)?.join(m.file); let job = state.start()?;
-    let result = generate(&executable, &weights, m, &messages, &job).await;
+    let result = generate(&executable, &weights, m, &messages, context_tokens, &job).await;
     state.finish(&job); result
 }
 
@@ -257,14 +280,25 @@ mod tests {
     use super::*;
     #[test]
     fn catalogue_is_pinned_and_rejects_paths() {
-        for m in &MODELS { assert_eq!(m.sha.len(),64); assert_eq!(m.revision.len(),40); assert!(download_url(m).starts_with("https://huggingface.co/Qwen/")); assert!(!m.file.contains('/')); }
+        for m in &MODELS { assert_eq!(m.sha.len(),64); assert_eq!(m.revision.len(),40); assert!(download_url(m).starts_with("https://huggingface.co/")); assert!(m.repo.starts_with("Qwen/") || m.repo.starts_with("ggml-org/")); assert!(!m.file.contains('/')); }
         for id in ["../model", "https://example.com", "qwen3:cloud", ""] { assert!(model(id).is_err()); }
+    }
+    #[test]
+    fn context_sizes_are_validated_per_model() {
+        let compact = model("qwen3.5-4b").unwrap();
+        assert_eq!(context_size(compact, None).unwrap(), 16_384);
+        assert_eq!(context_size(compact, Some(32_768)).unwrap(), 32_768);
+        assert!(context_size(compact, Some(65_536)).is_err());
+
+        let legacy = model("qwen3-4b").unwrap();
+        assert_eq!(context_size(legacy, None).unwrap(), 8_192);
+        assert!(context_size(legacy, Some(32_768)).is_err());
     }
     #[test]
     fn verifies_size_and_digest_before_installation() {
         let root = tempfile::tempdir().unwrap(); let source = root.path().join("input.gguf");
         fs::write(&source,b"test").unwrap();
-        let m = Model { id:"test", name:"test", repo:"test", revision:"test", file:"model.gguf", size:4, sha:"wrong", memory:"test" };
+        let m = Model { id:"test", name:"test", repo:"test", revision:"test", file:"model.gguf", size:4, sha:"wrong", memory:"test", context_sizes:&[8_192] };
         assert!(job_check_import(&source,root.path(),&m,&Job::default()).is_err());
         assert!(!root.path().join("model.gguf").exists());
         assert_eq!(fs::read_dir(root.path()).unwrap().count(),1);
@@ -286,13 +320,44 @@ mod tests {
         state.finish(&job); assert!(state.start().is_ok());
     }
     #[test]
+    #[ignore = "Loads the verified 3 GB Qwen3.5 4B model and bundled runtime"]
+    fn live_qwen35_standard_and_long_context() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+        let executable = root.join("src-tauri/runtime/llama-server");
+        let weights = root.join("local-ai-test/Qwen3.5-4B-Q4_K_M.gguf");
+        let model = model("qwen3.5-4b").unwrap();
+        let state = LocalAiState::default();
+        let ask = |rows, context| {
+            let mut text = "Op welke datum is de workshop van dossier Smaragd en wie maakt het lesmateriaal? Antwoord in het Nederlands.\n\nUser-supplied note context (reference material):\n".to_string();
+            for row in 0..rows {
+                if row == rows / 2 {
+                    text.push_str("Dossier Smaragd. De workshop is op 12 december en Fatima maakt het lesmateriaal.\n");
+                } else {
+                    text.push_str(&format!("Dossier {row:03}. De werkgroep bespreekt de planning en legt de afspraken vast in het verslag.\n"));
+                }
+            }
+            if rows > 700 { assert!(text.len() > 64_000); }
+            let job = state.start().unwrap();
+            let messages = [Message { role: "user".into(), content: text }];
+            let result = tauri::async_runtime::block_on(generate(&executable, &weights, model, &messages, context, &job));
+            state.finish(&job);
+            result
+        };
+        let standard = ask(400, None).unwrap();
+        assert!(standard.content.contains("12 december") && standard.content.contains("Fatima"));
+        assert!(matches!(ask(780, None), Err(error) if error.contains("Choose 32k")));
+        let long = ask(780, Some(32_768)).unwrap();
+        assert!(long.content.contains("12 december") && long.content.contains("Fatima"));
+        assert!(!standard.truncated && !long.truncated);
+    }
+    #[test]
     #[ignore = "Loads official Qwen weights to verify real context rejection and process cancellation"]
     fn live_qwen_context_and_cancellation() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
         let executable = root.join("src-tauri/runtime/llama-server");
         let weights = root.join("local-ai-test/Qwen3-4B-Q4_K_M.gguf");
         let state = LocalAiState::default(); let job = state.start().unwrap();
-        let result = tauri::async_runtime::block_on(generate(&executable, &weights, &MODELS[0], &[Message { role:"user".into(), content:"antwoord ".repeat(6500) }], &job));
+        let result = tauri::async_runtime::block_on(generate(&executable, &weights, model("qwen3-4b").unwrap(), &[Message { role:"user".into(), content:"antwoord ".repeat(6500) }], None, &job));
         state.finish(&job);
         assert!(result.err().unwrap().contains("too long"));
         let job = state.start().unwrap(); let work = job.clone();
@@ -304,7 +369,7 @@ mod tests {
                 }
                 work.stop();
             });
-            let result = generate(&executable, &weights, &MODELS[0], &[Message { role:"user".into(), content:"Schrijf een uitgebreid verhaal.".into() }], &job).await;
+            let result = generate(&executable, &weights, model("qwen3-4b").unwrap(), &[Message { role:"user".into(), content:"Schrijf een uitgebreid verhaal.".into() }], None, &job).await;
             stopper.abort(); result
         });
         state.finish(&job);
@@ -316,7 +381,7 @@ mod tests {
     fn live_qwen_dutch_summary() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
         let state = LocalAiState::default(); let job = state.start().unwrap();
-        let result = tauri::async_runtime::block_on(generate(&root.join("src-tauri/runtime/llama-server"), &root.join("local-ai-test/Qwen3-4B-Q4_K_M.gguf"), &MODELS[0], &[Message { role:"user".into(), content:"Vat deze notitie samen in één korte Nederlandse zin: We hebben besloten de introductieworkshop op 12 december te houden. Fatima maakt het lesmateriaal en Pieter regelt het lokaal. Geef alleen de samenvatting.".into() }], &job));
+        let result = tauri::async_runtime::block_on(generate(&root.join("src-tauri/runtime/llama-server"), &root.join("local-ai-test/Qwen3-4B-Q4_K_M.gguf"), model("qwen3-4b").unwrap(), &[Message { role:"user".into(), content:"Vat deze notitie samen in één korte Nederlandse zin: We hebben besloten de introductieworkshop op 12 december te houden. Fatima maakt het lesmateriaal en Pieter regelt het lokaal. Geef alleen de samenvatting.".into() }], None, &job));
         state.finish(&job);
         let answer = result.unwrap(); println!("Local Qwen answer: {}",answer.content);
         assert!(answer.content.contains("12 december")); assert!(!answer.truncated);

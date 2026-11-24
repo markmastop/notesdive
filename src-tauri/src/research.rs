@@ -98,18 +98,18 @@ pub async fn research_models() -> Result<Vec<Model>> { catalogue(&client()?).awa
 pub struct Message { pub(crate) role: String, pub(crate) content: String }
 #[derive(Serialize)]
 pub struct Answer { pub(crate) content: String, pub(crate) model: String, pub(crate) truncated: bool }
-pub(crate) fn history(messages: &[Message]) -> Result<Vec<Value>> {
+pub(crate) fn history(messages: &[Message], max_bytes: usize) -> Result<Vec<Value>> {
     if messages.is_empty() || messages.len() > 12 || messages.last().is_none_or(|m| m.role != "user")
         || messages.iter().any(|m| !["user", "assistant"].contains(&m.role.as_str()) || m.content.trim().is_empty())
-        || messages.iter().map(|m| m.content.len()).sum::<usize>() > 64_000 {
-        return Err("Keep the conversation under 64 KB and six questions. Start a new conversation to continue.".into());
+        || messages.iter().map(|m| m.content.len()).sum::<usize>() > max_bytes {
+        return Err(format!("Keep the conversation under {} KB and six questions. Start a new conversation to continue.", max_bytes / 1_000));
     }
     let mut history = vec![json!({"role": "system", "content": SYSTEM})];
     history.extend(messages.iter().map(|m| json!(m)));
     Ok(history)
 }
 fn payload(model: &str, messages: &[Message]) -> Result<Value> {
-    let history = history(messages)?;
+    let history = history(messages, 64_000)?;
     let mut body = json!({"model": model, "messages": history, "stream": false, "max_tokens": 8192,
         "provider": {"require_parameters": true, "allow_fallbacks": false,
             "max_price": {"prompt": 0, "completion": 0, "request": 0}}});

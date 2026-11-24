@@ -25,6 +25,11 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
   const [apiKey, setApiKey] = useState("");
   const [models, setModels] = useState<ResearchModel[]>([]);
   const [model, setModel] = useState("");
+  const [requestedContext, setRequestedContext] = useState<number | null>(null);
+  const contextSizes = local ? localModels.find((entry) => entry.id === model)?.contextSizes ?? [] : [];
+  const contextTokens = requestedContext !== null && contextSizes.includes(requestedContext)
+    ? requestedContext
+    : contextSizes[0];
   const [loadingModels, setLoadingModels] = useState(false);
   const [question, setQuestion] = useState("");
   const [includeNote, setIncludeNote] = useState(true);
@@ -77,7 +82,7 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
   // Keep the conversation across navigation; ignore completions after the app unmounts.
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const modelRequest = useRef(0);
-  const refreshModels = async () => {
+  const refreshModels = async (preferred?: string) => {
     const request = ++modelRequest.current;
     setLoadingModels(true);
     try {
@@ -87,7 +92,10 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
       setLocalModels(downloaded);
       if (local && !available.length) setSettings(true);
       setModels(available);
-      setModel((previous) => available.some((m) => m.id === previous) ? previous : available[0]?.id ?? "");
+      setModel((previous) => {
+        const selected = preferred ?? previous;
+        return available.some((m) => m.id === selected) ? selected : available[0]?.id ?? "";
+      });
     } catch (e) { if (active.current && request === modelRequest.current) setError(String(e)); }
     finally { if (active.current && request === modelRequest.current) setLoadingModels(false); }
   };
@@ -130,8 +138,10 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
     try {
       const result = await localAi[action](id);
       setNotice(result === false ? "Import cancelled." : action === "remove" ? "Local model removed." : "Qwen is ready for offline use.");
-      await refreshModels();
-      if (action !== "remove" && result !== false) setSettings(false);
+      const installed = action !== "remove" && result !== false;
+      if (installed) setRequestedContext(null);
+      await refreshModels(installed ? id : undefined);
+      if (installed) setSettings(false);
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); setProgress(null); setStopping(false); }
   };
@@ -165,7 +175,7 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
     const history: ResearchMessage[] = [...messages, { role: "user", content: researchPrompt(submitted, sources, includeNote && noteId ? noteText : undefined) }];
     setBusy(true); setAsking(true); setProgress(null); setStopping(false);
     try {
-      const result = await researchApi.ask(model, history, provider);
+      const result = await researchApi.ask(model, history, provider, contextTokens);
       if (!active.current || (local && (currentContext.current !== requestContext || contextRevision.current !== revision))) return;
       setMessages([...history, { role: "assistant", content: result.content }]);
       setTurns((previous) => [...previous, { question: title, provider, ...result, sources: sentSources, date: new Date() }]);
@@ -212,9 +222,9 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
       <label>AI provider<select aria-label="AI provider" value={provider} disabled={busy || !desktop || !ready} onChange={(e) => void changeProvider(e.target.value as ResearchProvider)}>
         <option value="local">On this computer · Qwen</option><option value="openrouter">Online · OpenRouter</option>
       </select></label>
-      <small>{local ? "Questions stay on this computer. Cloud services are disabled; model downloads connect only when you choose Download." : "Online mode enables cloud services. Note context is sent only when selected."} Switching provider clears this conversation.</small>
+      <small>{local ? "Questions stay on this computer. Model downloads use the internet when you choose Download." : "Online mode enables cloud services. Note context is sent only when selected."} Switching provider clears this conversation.</small>
             {local && <section className="research-settings" aria-label="Local Qwen models">
-        <h3>Qwen models</h3><p>Download once, then use offline. No account, API key or separate app required. You can also import the matching official Q4_K_M GGUF file.</p>
+        <h3>Qwen models</h3><p>Download once, then use offline. No account, API key or separate app required. You can also import the matching Q4_K_M GGUF file.</p>
         {localModels.map((m) => <div className="local-model" key={m.id}>
           <strong>{m.name}</strong><small>{(m.bytes / 1e9).toFixed(1)} GB · {m.memory}</small>
           {!m.runtime && <small role="alert">Bundled AI requires a complete NotesDive build for macOS Apple Silicon.</small>}
@@ -236,6 +246,14 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
         {!models.length && <option value="">{loadingModels ? "Loading models…" : "No model installed"}</option>}
         {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
       </select></label>
+      {contextSizes.length > 1 && <label>Local context
+        <select value={contextTokens} disabled={busy || loadingModels} onChange={(event) => setRequestedContext(Number(event.target.value))}>
+          {contextSizes.map((size, index) => <option key={size} value={size}>
+            {size / 1024}k {index === 0 ? "· Standard" : "· Long notes"}
+          </option>)}
+        </select>
+        <small>A larger window can take longer and use more memory.</small>
+      </label>}
       <button className="quiet-button" disabled={busy || loadingModels || !desktop} onClick={() => { setError(""); void refreshModels(); }}>{local ? "Refresh local models" : "Refresh free models"}</button>
       {local && sourceEditor}
       <details><summary>About this conversation</summary><p className="research-hint">Follow-ups include earlier questions, answers and supplied context. Conversations stay in memory until you clear them or quit NotesDive. In local mode, changing between a document and a general question starts a fresh conversation. Review answers before use.</p></details>

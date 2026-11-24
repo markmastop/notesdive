@@ -69,7 +69,7 @@ test.beforeEach(async ({ page }) => {
       ],
     };
     const transcription = { saveLocation: null as null | { folder: unknown; directory: unknown }, audio: "/recordings/Team meeting.m4a", speakersAvailable: true, structured: false, updated: [] as any[], progress: { phase: "transcribing", percent: 42 }, configured: true, cancelled: false, paused: false, fail: false, finish: null as null | (() => void), requests: [] as any[], lastFilename: "", saved: "", recording: "", recordingSaved: false, model: "/local/ggml-small.bin", created: [] as any[], saveFail: false };
-    const research = { local: false, installed: false, localRequests: [] as any[], modelActions: [] as string[], content: "A useful **research answer** with [a source](https://example.com/evidence).", truncated: false, connected: false, requests: [] as any[], fail: false, paused: false, finish: null as null | (() => void) };
+    const research = { local: false, installed: false, installedQwen35: false, localRequests: [] as any[], modelActions: [] as string[], content: "A useful **research answer** with [a source](https://example.com/evidence).", truncated: false, connected: false, requests: [] as any[], fail: false, paused: false, finish: null as null | (() => void) };
     let id = 0;
     const callbacks: Record<number, (event: unknown) => void> = {};
     const events: Record<string, number[]> = {};
@@ -190,8 +190,17 @@ test.beforeEach(async ({ page }) => {
           if (command === "transcription_save") { transcription.saveLocation = { folder: args.folder, directory: args.directory }; transcription.saved = String(args.markdown); transcription.lastFilename = String(args.filename); return `/saved/${args.filename}`; }
           if (command === "network_mode") { research.local = localStorage.getItem("test-local-qwen") === "true"; return research.local; }
           if (command === "set_network_mode") { research.local = Boolean(args.local); return; }
-          if (command === "local_ai_models") return [{ id: "qwen3-4b", name: "Qwen3 4B · Compact", bytes: 2497280256, memory: "16 GB recommended", installed: research.installed, runtime: true }];
-          if (["local_ai_download", "local_ai_import", "local_ai_remove"].includes(command)) { research.modelActions.push(command); research.installed = command !== "local_ai_remove"; return true; }
+          if (command === "local_ai_models") return [
+            { id: "qwen3.5-4b", name: "Qwen3.5 4B · Recommended", bytes: 3032091584, memory: "Tested on a Mac with 16 GB", installed: research.installedQwen35, runtime: true, contextSizes: [16384, 32768] },
+            { id: "qwen3-4b", name: "Qwen3 4B · Compact", bytes: 2497280256, memory: "16 GB recommended", installed: research.installed, runtime: true, contextSizes: [8192] },
+          ];
+          if (["local_ai_download", "local_ai_import", "local_ai_remove"].includes(command)) {
+            research.modelActions.push(command);
+            const installed = command !== "local_ai_remove";
+            if (args.id === "qwen3.5-4b") research.installedQwen35 = installed;
+            else research.installed = installed;
+            return true;
+          }
           if (command === "local_ai_progress") return { phase: "generating", content: "Lokaal concept", received: 0, total: 0 };
           if (command === "local_ai_cancel") { research.finish?.(); return; }
           if (command === "local_ai_ask") {
@@ -4858,6 +4867,33 @@ test("voice save dialog defaults to the selected project subfolder", async ({ pa
   expect(await page.evaluate(() => (window as any).__test.transcription.saveLocation)).toEqual({ folder: "/test/Fieldnotes", directory: "" });
 });
 
+
+test("Qwen3.5 uses 16k by default and supports 32k for long notes", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("test-local-qwen", "true"));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Toggle research assistant" }).click();
+  const panel = page.getByRole("complementary", { name: "Research assistant" });
+  await panel.getByRole("button", { name: "Download Qwen3.5 4B", exact: true }).click();
+  await expect(panel.getByText("Qwen3.5 4B · local", { exact: true })).toBeVisible();
+  await panel.getByLabel("Research question").fill("Welke informatie heb je?");
+  await panel.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(panel.locator(".research-turn")).toHaveCount(1);
+  await panel.getByRole("button", { name: "Local AI settings", exact: true }).click();
+  await expect(panel.getByLabel("Local context")).toHaveValue("16384");
+  await panel.getByLabel("Local context").selectOption("32768");
+  await panel.getByRole("button", { name: "Done" }).click();
+  await panel.getByLabel("Research question").fill("En welke details?");
+  await panel.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(panel.locator(".research-turn")).toHaveCount(2);
+  const result = await page.evaluate(() => {
+    const research = (window as any).__test.research;
+    return { requests: research.localRequests, online: research.requests };
+  });
+  expect(result.requests.map(({ id, contextTokens }: any) => [id, contextTokens])).toEqual([
+    ["qwen3.5-4b", 16384], ["qwen3.5-4b", 32768],
+  ]);
+  expect(result.online).toEqual([]);
+});
 
 test("local Qwen installs from the app and uses note context without cloud requests", async ({ page }) => {
   let updates = 0;

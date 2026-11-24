@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-export type LocalModel = { id: string; name: string; bytes: number; memory: string; installed: boolean; runtime: boolean };
+export type LocalModel = { id: string; name: string; bytes: number; memory: string; installed: boolean; runtime: boolean; contextSizes: number[] };
 export type LocalProgress = { phase: string; received: number; total: number; content: string };
 export const localAi = {
   models: (): Promise<LocalModel[]> => invoke("local_ai_models"),
