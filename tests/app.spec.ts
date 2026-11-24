@@ -1646,18 +1646,20 @@ test("project selection scopes project Files and Tasks while Home remains global
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("test-projects")!).active)).toBeNull();
 });
 
-test("Home updates the Mac memory meter while open", async ({ page }) => {
+test("the navigation rail updates the Mac memory meter across views", async ({ page }) => {
   await page.clock.install();
   await page.goto("/");
-  const memory = page.getByRole("meter", { name: "Mac memory used" });
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  const memory = nav.getByRole("meter", { name: "Mac memory used" });
   await expect(memory).toHaveAttribute("aria-valuetext", "8 / 16 GiB");
+  await expect(nav.getByText("50%", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 760, height: 520 });
+  await nav.getByRole("button", { name: "All files", exact: true }).click();
+  await page.getByRole("button", { name: "Welcome", exact: true }).click();
   await page.evaluate(() => { (window as any).__test.memory.usedBytes = 10 * 1024 ** 3; });
   await page.clock.runFor(5_000);
   await expect(memory).toHaveAttribute("aria-valuetext", "10 / 16 GiB");
-  await page.setViewportSize({ width: 760, height: 520 });
-  await expect(memory).toBeVisible();
-  await page.getByRole("button", { name: "All files", exact: true }).click();
-  await expect(memory).toHaveCount(0);
+  await expect(nav.getByText("63%", { exact: true })).toBeVisible();
 });
 
 test("Home finds work across project folders and completes a task", async ({ page }) => {

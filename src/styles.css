@@ -2617,8 +2617,11 @@ button svg {
 .rail-group-label { font-size: 8px; line-height: 14px; letter-spacing: .03em; color: #7d766e; }
 .rail-project-group { margin-top: 3px; }
 .rail-all-group { margin-top: 0; }
-.rail-settings { margin-top: auto; position: relative; }
-.rail-settings::before { content: ""; position: absolute; left: 0; right: 0; top: -8px; border-top: 1px solid var(--border); }
+.rail-bottom { display: grid; justify-items: center; gap: 4px; margin-top: auto; padding-top: 5px; border-top: 1px solid var(--border); }
+.rail-memory { display: grid; justify-items: center; gap: 2px; padding: 2px 0; color: #67574a; font-size: 10px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.rail-memory meter { appearance: none; display: block; width: 26px; height: 6px; }
+.rail-memory meter::-webkit-meter-bar { background: #e3dbd2; border: 0; border-radius: 3px; }
+.rail-memory meter::-webkit-meter-optimum-value { background: #85543d; border-radius: 3px; }
 .rail-project-group .rail-group-label { color: var(--project-color); }
 .project-bookmark.inactive { opacity: .7; }
 .project-bookmark-name { padding: 0; text-align: left; }
@@ -2721,11 +2724,7 @@ button svg {
 .cockpit-attention > button:hover, .cockpit-attention > button[aria-pressed="true"] { background: #efdfd1; }
 .cockpit-attention > button:disabled { opacity: .65; }
 .cockpit-attention > button > span { font-weight: 600; }
-.dashboard-memory { display: flex; align-items: center; gap: 8px; margin-left: auto; color: #67574a; font-variant-numeric: tabular-nums; }
-.dashboard-memory span { white-space: nowrap; }
-.dashboard-memory strong { font-weight: 600; }
-.dashboard-memory meter { appearance: none; width: 62px; height: 10px; }
-.dashboard-memory meter::-webkit-meter-optimum-value { background: #85543d; }
+.cockpit-attention > small { margin-left: auto; }
 .cockpit-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 22px; }
 .cockpit-sidebar { display: grid; gap: 24px; min-width: 0; }
 .cockpit-layout .dashboard-panel { grid-area: auto; padding: 0; background: transparent; border: 0; }

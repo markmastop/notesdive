@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { NavigationMemory } from "./NavigationMemory";
 import { DocumentActionContext, type DocumentAction } from "./DocumentActions";
 import { useProjectTabs } from "./useProjectTabs";
 import {
@@ -1105,16 +1106,19 @@ export default function App() {
           ))}
         </div>}
         <button className="rail-button" title="Local transcription" aria-label="Local transcription" onClick={openTranscription}><Mic size={20} /></button>
-        <button
-          className="rail-button rail-settings"
-          title={libraryEditing ? "Save or cancel project settings first" : "Settings"}
-          aria-label="App settings"
-          aria-current={tab === "settings" ? "page" : undefined}
-          disabled={state.busy || taskBusy || libraryEditing}
-          onClick={() => navigate("settings")}
-        >
-          <Settings size={20} />
-        </button>
+        <div className="rail-bottom">
+          <NavigationMemory />
+          <button
+            className="rail-button"
+            title={libraryEditing ? "Save or cancel project settings first" : "Settings"}
+            aria-label="App settings"
+            aria-current={tab === "settings" ? "page" : undefined}
+            disabled={state.busy || taskBusy || libraryEditing}
+            onClick={() => navigate("settings")}
+          >
+            <Settings size={20} />
+          </button>
+        </div>
       </nav>
       <main className={`main-panel${activeProject ? ` project-workspace project-${activeProject.color}` : ""}`}>
         <header className="topbar">

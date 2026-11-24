@@ -7,7 +7,7 @@ type MemoryUsage = { usedBytes: number; totalBytes: number };
 const format = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 const gibibytes = 1024 ** 3;
 
-export function DashboardMemory() {
+export function NavigationMemory() {
   const [memory, setMemory] = useState<MemoryUsage | null>(null);
 
   useEffect(() => {
@@ -32,8 +32,9 @@ export function DashboardMemory() {
   const { usedBytes, totalBytes } = memory;
   const value = `${format.format(usedBytes / gibibytes)} / ${format.format(totalBytes / gibibytes)} GiB`;
 
-  return <div className="dashboard-memory" title="Estimated system-wide RAM use">
-    <span>Memory <strong>{value}</strong></span>
+  const percent = Math.round(100 * usedBytes / totalBytes);
+  return <div className="rail-memory" title={`Mac memory used · ${value}`}>
+    <span aria-hidden="true">{percent}%</span>
     <meter aria-label="Mac memory used" aria-valuetext={value} min={0} max={totalBytes} value={usedBytes} />
   </div>;
 }
