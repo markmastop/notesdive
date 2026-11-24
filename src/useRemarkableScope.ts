@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocalMode } from "./networkMode";
 import { desktop } from "./api";
 import type { Project, ProjectEntry, ProjectTodo } from "./projects";
 import { remarkableApi } from "./remarkable";
@@ -17,8 +16,7 @@ export function useRemarkableScope(project: Project | undefined, scanTasks: bool
   const [snapshot, setSnapshot] = useState({ key: "", data: empty });
   const [version, setVersion] = useState(0);
   const cache = useRef(new Map<string, { stamp: string; tasks: ProjectTodo[] }>());
-  const local = useLocalMode();
-  const linked = !local && (all || !!project?.remarkableFolders?.length);
+  const linked = all || !!project?.remarkableFolders?.length;
   useEffect(() => {
     if (!linked) return;
     const refresh = () => setVersion((value) => value + 1);

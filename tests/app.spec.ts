@@ -2556,7 +2556,8 @@ test("Home shows paired reMarkable metadata without downloading notebook pages",
   await expect(card).toBeHidden();
 });
 
-test("reMarkable pairs, browses folders and fetches details only after selection", async ({ page }, testInfo) => {
+test("reMarkable pairs in local AI mode and fetches details only after selection", async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem("test-local-qwen", "true"));
   await page.goto("/");
   await page.getByRole("button", { name: "reMarkable", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Your notebooks, within reach." })).toBeVisible();
@@ -2586,6 +2587,7 @@ test("reMarkable pairs, browses folders and fetches details only after selection
   await page.getByRole("button", { name: "Disconnect", exact: true }).click();
   await expect(page.getByLabel("One-time code")).toHaveValue("");
   expect(await page.evaluate(() => (window as any).__test.remarkable.connected)).toBe(false);
+  expect(await page.evaluate(() => (window as any).__test.research.local)).toBe(true);
 });
 
 test("reMarkable searches across folders, preserves stale lists on errors and refreshes removed folders", async ({ page }) => {
@@ -4832,12 +4834,6 @@ test("local Qwen installs from the app and uses note context without cloud reque
   await page.route("https://api.github.com/**", (route) => { updates++; return route.abort(); });
   await page.addInitScript(() => localStorage.setItem("test-local-qwen", "true"));
   await page.goto("/");
-  await page.evaluate(() => {
-    (window as any).__test.remarkable.connected = true;
-    window.dispatchEvent(new Event("notesdive-remarkable-changed"));
-  });
-  await expect(page.getByRole("navigation", { name: "Main navigation" })
-    .getByRole("button", { name: "reMarkable", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "All files", exact: true }).click();
   await page.getByRole("button", { name: "Welcome", exact: true }).click();
   await page.getByRole("button", { name: "Toggle research assistant" }).click();
@@ -4855,7 +4851,6 @@ test("local Qwen installs from the app and uses note context without cloud reque
   const state = await page.evaluate(() => (window as any).__test.research);
   expect(state.localRequests[0].messages[0].content).toContain("A little room to think");
   expect(state.requests).toHaveLength(0);
-  expect(await page.evaluate(() => (window as any).__test.remarkable.calls)).toEqual([]);
   expect(updates).toBe(0);
   await panel.getByRole("button", { name: "Add to document" }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__test.files["Welcome.md"])).toContain("AI draft · Local Qwen");

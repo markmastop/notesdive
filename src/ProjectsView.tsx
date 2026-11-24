@@ -27,7 +27,6 @@ import {
   ListTodo,
   ArrowUpRight,
 } from "lucide-react";
-import { useLocalMode } from "./networkMode";
 import { RemarkableFolderPicker } from "./RemarkableFolderPicker";
 import { ProjectIcon, projectIcons } from "./ProjectIcon";
 import type { RemarkableScopeData } from "./useRemarkableScope";
@@ -223,7 +222,6 @@ export function ProjectsView({
   const startAdding = (kind: "task" | "link") => {
     setAdding(kind); setItemText(""); setItemUrl("");
   };
-  const local = useLocalMode();
   const rmScope = project ? scopeResources({ ...project, folders: [] }, cloud.entries, [], cloud.folders) : null;
   const openInDocumentTab = (folder: string, path: string, page?: number) => {
     const remarkable = folder.startsWith("remarkable:");
@@ -499,9 +497,9 @@ export function ProjectsView({
                 </select>
               </label>
               {draft.defaultFolder && <p className="project-field-hint">{displayFolder(draft.defaultFolder)}</p>}
-              {!local && <RemarkableFolderPicker linked={draft.remarkableFolders ?? []} disabled={locked}
+              <RemarkableFolderPicker linked={draft.remarkableFolders ?? []} disabled={locked}
                 change={(remarkableFolders) => setDraft({ ...draft, remarkableFolders,
-                  remarkableSync: draft.remarkableSync?.filter((link) => remarkableFolders.some((folder) => folder.id === link.remoteParentId)) })} />}
+                  remarkableSync: draft.remarkableSync?.filter((link) => remarkableFolders.some((folder) => folder.id === link.remoteParentId)) })} />
               <p className="home-empty">
                 Folders can belong to several projects. Detaching a folder or
                 archiving a project keeps every file on disk.
@@ -742,7 +740,7 @@ export function ProjectsView({
                     {!(filter === "remarkable" ? cloud.loading : loading || cloud.loading) && !displayedEntries.length && (
                       <div className="home-empty">
                         <p>{filter === "remarkable" ? project.remarkableFolders?.length ? "No matching reMarkable documents in this project." : "No reMarkable folders linked to this project yet." : "No matching files in this project."}</p>
-                        {!local && filter === "remarkable" && !project.remarkableFolders?.length && <button className="quiet-button" disabled={locked} onClick={() => setDraft({ ...project })}>Link reMarkable folders</button>}
+                        {filter === "remarkable" && !project.remarkableFolders?.length && <button className="quiet-button" disabled={locked} onClick={() => setDraft({ ...project })}>Link reMarkable folders</button>}
                       </div>
                     )}
                     {(filter === "files" || filter === "remarkable") && displayedEntries.length > limit && (

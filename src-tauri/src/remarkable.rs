@@ -86,7 +86,6 @@ fn network_error(error: reqwest::Error) -> String {
     else { "Could not reach reMarkable Cloud. Check your internet connection and try again." }.into()
 }
 async fn response_bytes(request: RequestBuilder, limit: usize, too_large: &str) -> Result<Vec<u8>> {
-    crate::offline::require_cloud()?;
     let mut response = request.send().await.map_err(network_error)?;
     match response.status() {
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => return Err("reMarkable rejected the connection or pairing code. Disconnect and pair again if needed.".into()),

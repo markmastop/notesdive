@@ -11,8 +11,10 @@ fn web_url(value: &str) -> Result<String, String> {
 
 // Pass a validated URL as one argument, never as a shell command.
 pub async fn open_url(value: String) -> Result<(), String> {
-    crate::offline::require_cloud()?;
     let url = web_url(&value)?;
+    if url != "https://my.remarkable.com/device/remarkable" {
+        crate::offline::require_cloud()?;
+    }
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(target_os = "macos")]
         let mut command = std::process::Command::new("/usr/bin/open");

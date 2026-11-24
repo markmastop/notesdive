@@ -77,7 +77,6 @@ import { FolderSyncControl } from "./FolderSyncControl";
 import { folderSyncTargets } from "./folderSync";
 import { ProjectIcon } from "./ProjectIcon";
 
-import { useLocalMode } from "./networkMode";
 import { RemarkableView } from "./RemarkableView";
 
 import { DocumentsView, FolderBrowser } from "./DocumentsView";
@@ -111,7 +110,6 @@ const readLocation = (library: string | null | undefined, id: string): ProjectLo
 
 export default function App() {
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
-  const local = useLocalMode();
   const [tab, setTab] = useState<Page>("home");
   const [exporting, setExporting] = useState(false);
   const [pdfHeader, setPdfHeader] = useState<HTMLDivElement | null>(null);
@@ -124,7 +122,7 @@ export default function App() {
   const [treeSyncRequest, setTreeSyncRequest] = useState<{ path: string; id: number; trigger: HTMLElement } | null>(null);
   const [recentNotes, setRecentNotes] = useState(false);
   const [assetSelection, setAssetSelection] = useState<{ folder: string; path: string; fragment?: string } | null>(null);
-  const [savedRemarkableSelection, setRemarkableSelection] = useState<(ProjectEntry & { page?: number }) | null>(null);
+  const [remarkableSelection, setRemarkableSelection] = useState<(ProjectEntry & { page?: number }) | null>(null);
   const [asset, setAsset] = useState<Asset | null>(null);
   const [assetLoading, setAssetLoading] = useState(false);
   const [assetError, setAssetError] = useState("");
@@ -147,7 +145,6 @@ export default function App() {
   const roots = allFolders(projects, workspaces, state.folder);
   const allProject = allWorkProject(roots);
   const resourceProject = activeProject ?? allProject;
-  const remarkableSelection = local ? null : savedRemarkableSelection;
   const scopeKey = JSON.stringify([projects.library, context, resourceProject.id, resourceProject.folders, resourceProject.remarkableFolders]);
   const title = pageTitle(tab, context);
   const [libraries, setLibraries] = useState<Libraries>(emptyLibraries);
@@ -812,7 +809,7 @@ export default function App() {
   const syncTarget = selectedFolder ? syncTargets.get(selectedFolder) : undefined;
   const syncFolder = syncTarget?.folder ?? (selectedFolder ? scoped.rootFolders.get(selectedFolder.split("/")[0]) : undefined);
   const syncPath = syncTarget?.path ?? selectedFolder?.split("/").slice(1).join("/") ?? "";
-  const syncPaths = new Set(local ? [] : syncTargets.keys());
+  const syncPaths = new Set(syncTargets.keys());
   const taskListing = {
     tasks: scoped.tasks, warnings: [...projectScope.warnings, ...remarkableScope.warnings],
     files: projectScope.inventory.filter((entry) => fileKind(entry.path) === "markdown").length + remarkableScope.files,
@@ -1087,7 +1084,7 @@ export default function App() {
             { id: "todos", label: "All tasks", Icon: ListTodo },
             { id: "notes", label: "All files", Icon: FileText },
             { id: "remarkable", label: "reMarkable", Icon: Tablet },
-          ] as const).filter(({ id }) => !local || id !== "remarkable").map(({ id, label, Icon }) => (
+          ] as const).map(({ id, label, Icon }) => (
             <button key={id} className="rail-button" title={badgeDescription(globalBadges[id], label)} aria-label={label}
               aria-description={badgeDescription(globalBadges[id], label)}
               aria-current={context === "all" && tab === id ? "page" : undefined}
@@ -1203,7 +1200,7 @@ export default function App() {
             {!activeProject.folders.length && !activeProject.remarkableFolders?.length && <button className="quiet-button" onClick={() => navigate("projects", "project")}>Link folders in project settings</button>}</>
             : <><FolderIcon size={14} /><span>{tab === "remarkable" ? "Entire reMarkable library · independent of your selected project" : tab === "projects" ? "All projects in this library · select a project to work within its folders" : tab === "settings" ? "Settings for NotesDive and your connected folders" : "All added local folders and your connected reMarkable library"}</span></>}
         </div>
-        {tab === "remarkable" ? (local ? <section className="workspace-page" aria-label="reMarkable"><p>reMarkable Cloud is paused in local mode.</p></section> : <RemarkableView />) : tab === "settings" ? (
+        {tab === "remarkable" ? <RemarkableView /> : tab === "settings" ? (
           <section className="workspace-page settings-page" aria-label="App settings">
             <div className="page-heading">
               <div>
@@ -1431,7 +1428,7 @@ export default function App() {
                 hasFolder={hasFilesScope}
                 open={openScoped}
                 choose={() => void chooseWorkspace()}
-                syncControl={!local && activeProject && selectedFolder && syncFolder && activeProject.folders.includes(syncFolder)
+                syncControl={activeProject && selectedFolder && syncFolder && activeProject.folders.includes(syncFolder)
                   && !syncFolder.startsWith("notesdive-external:") && !query && !recentNotes ? <FolderSyncControl
                     key={`${activeProject.id}:${syncFolder}:${syncPath}`} project={activeProject} folder={syncFolder}
                     path={syncPath} label={syncTarget?.label ?? selectedFolder} disabled={state.busy || !desktop}
