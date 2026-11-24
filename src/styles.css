@@ -2618,8 +2618,12 @@ button svg {
 .rail-project-group { margin-top: 3px; }
 .rail-all-group { margin-top: 0; }
 .rail-bottom { display: grid; justify-items: center; gap: 4px; margin-top: auto; padding-top: 5px; border-top: 1px solid var(--border); }
-.rail-memory { display: grid; justify-items: center; gap: 2px; padding: 2px 0; color: #67574a; font-size: 10px; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.rail-memory meter { appearance: none; display: block; width: 26px; height: 6px; }
+.rail-memory { display: grid; gap: 5px; margin: 0; color: #67574a; font-size: 9px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.rail-memory > div { display: grid; justify-items: center; white-space: nowrap; }
+.rail-memory dt { color: #75685c; }
+.rail-memory dd { margin: 0; font-weight: 600; }
+.rail-memory abbr { text-decoration: none; }
+.rail-memory meter { appearance: none; display: block; width: 26px; height: 5px; margin-top: 2px; }
 .rail-memory meter::-webkit-meter-bar { background: #e3dbd2; border: 0; border-radius: 3px; }
 .rail-memory meter::-webkit-meter-optimum-value { background: #85543d; border-radius: 3px; }
 .rail-project-group .rail-group-label { color: var(--project-color); }

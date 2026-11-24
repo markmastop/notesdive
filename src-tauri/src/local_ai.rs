@@ -33,6 +33,14 @@ impl Job {
 }
 impl Drop for Job { fn drop(&mut self) { self.stop(); } }
 impl LocalAiState {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn memory_usage(&self) -> crate::system_memory::EngineMemory {
+        use crate::system_memory::{engine_memory, EngineMemory};
+        let Ok(job) = self.job.lock() else { return EngineMemory::Unavailable };
+        let Some(job) = job.as_ref() else { return EngineMemory::Idle };
+        let Ok(child) = job.child.lock() else { return EngineMemory::Unavailable };
+        engine_memory(child.as_ref())
+    }
     fn start(&self) -> Result<Arc<Job>> {
         let mut slot = self.job.lock().map_err(|e| e.to_string())?;
         if slot.is_some() { return Err("Local AI is already working. Wait or stop the current operation.".into()); }

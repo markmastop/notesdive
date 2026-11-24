@@ -32,7 +32,8 @@ test.beforeEach(async ({ page }) => {
     const directories: Record<string, string[]> = {};
     const unavailable = new Set<string>();
     let failSave = false;
-    const memory = { usedBytes: 8 * 1024 ** 3, totalBytes: 16 * 1024 ** 3 };
+    const memory = { usedBytes: 8 * 1024 ** 3, totalBytes: 16 * 1024 ** 3,
+      qwen: "idle", whisper: "idle" };
     const scans = { lists: 0, reads: 0, paused: false, releases: [] as (() => void)[] };
     const fullscreen = { active: false, fail: false, delay: false, finish: null as null | (() => void), calls: [] as boolean[] };
     let projects = JSON.parse(localStorage.getItem("test-projects") || '{"active":null,"projects":[],"library":null,"revision":"legacy"}');
@@ -1652,14 +1653,24 @@ test("the navigation rail updates the Mac memory meter across views", async ({ p
   const nav = page.getByRole("navigation", { name: "Main navigation" });
   const memory = nav.getByRole("meter", { name: "Mac memory used" });
   await expect(memory).toHaveAttribute("aria-valuetext", "8 / 16 GiB");
+  await expect(nav.getByText("Used", { exact: true })).toBeVisible();
   await expect(nav.getByText("50%", { exact: true })).toBeVisible();
+  await expect(nav.getByText("8 GiB", { exact: true })).toBeVisible();
+  await expect(nav.getByText("Idle", { exact: true })).toHaveCount(2);
   await page.setViewportSize({ width: 760, height: 520 });
   await nav.getByRole("button", { name: "All files", exact: true }).click();
   await page.getByRole("button", { name: "Welcome", exact: true }).click();
-  await page.evaluate(() => { (window as any).__test.memory.usedBytes = 10 * 1024 ** 3; });
+  await page.evaluate(() => {
+    Object.assign((window as any).__test.memory, {
+      usedBytes: 10 * 1024 ** 3, qwen: { bytes: 3 * 1024 ** 3 }, whisper: { bytes: 768 * 1024 ** 2 },
+    });
+  });
   await page.clock.runFor(5_000);
   await expect(memory).toHaveAttribute("aria-valuetext", "10 / 16 GiB");
   await expect(nav.getByText("63%", { exact: true })).toBeVisible();
+  await expect(nav.getByText("6 GiB", { exact: true })).toBeVisible();
+  await expect(nav.getByText("3 GiB", { exact: true })).toBeVisible();
+  await expect(nav.getByText("768 MiB", { exact: true })).toBeVisible();
 });
 
 test("Home finds work across project folders and completes a task", async ({ page }) => {

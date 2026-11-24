@@ -1,14 +1,46 @@
 use serde::Serialize;
+use tauri::State;
+
+#[cfg(target_os = "macos")]
+use std::{mem::MaybeUninit, process::Child};
+
+use crate::{local_ai::LocalAiState, transcription::TranscriptionState};
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum EngineMemory {
+    Idle,
+    Unavailable,
+    Bytes(u64),
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn engine_memory(child: Option<&Child>) -> EngineMemory {
+    let Some(child) = child else { return EngineMemory::Idle };
+    let mut usage = MaybeUninit::<libc::rusage_info_v2>::uninit();
+    // libproc writes a rusage_info_v2 into the caller's buffer for RUSAGE_INFO_V2.
+    let result = unsafe {
+        libc::proc_pid_rusage(child.id() as libc::c_int, libc::RUSAGE_INFO_V2, usage.as_mut_ptr().cast())
+    };
+    if result != 0 {
+        return EngineMemory::Unavailable;
+    }
+    let usage = unsafe { usage.assume_init() };
+    if usage.ri_proc_exit_abstime > 0 { EngineMemory::Idle }
+    else { EngineMemory::Bytes(usage.ri_phys_footprint) }
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MemoryUsage {
     used_bytes: u64,
     total_bytes: u64,
+    qwen: EngineMemory,
+    whisper: EngineMemory,
 }
 
 #[cfg(target_os = "macos")]
-fn read_memory() -> Option<MemoryUsage> {
+fn read_memory(qwen: EngineMemory, whisper: EngineMemory) -> Option<MemoryUsage> {
     use std::{process::Command, sync::OnceLock};
 
     fn output(program: &str, args: &[&str]) -> Option<String> {
@@ -31,11 +63,12 @@ fn read_memory() -> Option<MemoryUsage> {
         total
     };
     let stats = output("/usr/bin/vm_stat", &[])?;
-    parse_memory(&stats, total)
+    let used_bytes = parse_used_bytes(&stats, total)?;
+    Some(MemoryUsage { used_bytes, total_bytes: total, qwen, whisper })
 }
 
 #[cfg(target_os = "macos")]
-fn parse_memory(stats: &str, total_bytes: u64) -> Option<MemoryUsage> {
+fn parse_used_bytes(stats: &str, total_bytes: u64) -> Option<u64> {
     let page_size: u64 = stats.lines().next()?.split_once("page size of ")?
         .1.split_whitespace().next()?.parse().ok()?;
     let pages = |label: &str| -> Option<u64> {
@@ -47,17 +80,22 @@ fn parse_memory(stats: &str, total_bytes: u64) -> Option<MemoryUsage> {
     let used_pages = pages("Anonymous pages:")?.saturating_sub(pages("Pages purgeable:")?)
         + pages("Pages wired down:")?
         + pages("Pages occupied by compressor:")?;
-    let used_bytes = (used_pages * page_size).min(total_bytes);
-    Some(MemoryUsage { used_bytes, total_bytes })
+    Some((used_pages * page_size).min(total_bytes))
 }
 
 #[tauri::command]
-pub async fn system_memory() -> Option<MemoryUsage> {
+pub async fn system_memory(qwen: State<'_, LocalAiState>, whisper: State<'_, TranscriptionState>) -> Result<Option<MemoryUsage>, String> {
     #[cfg(target_os = "macos")]
-    return tauri::async_runtime::spawn_blocking(read_memory).await.ok().flatten();
-
+    {
+        let qwen = qwen.memory_usage();
+        let whisper = whisper.memory_usage();
+        tauri::async_runtime::spawn_blocking(move || read_memory(qwen, whisper)).await.map_err(|error| error.to_string())
+    }
     #[cfg(not(target_os = "macos"))]
-    None
+    {
+        let _ = (qwen, whisper);
+        Ok(None)
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -73,9 +111,18 @@ mod tests {
             Pages wired down: 100.\n\
             Pages occupied by compressor: 200.";
         let total = 1_000 * 16_384;
-        let memory = parse_memory(stats, total).unwrap();
-        assert_eq!(memory.used_bytes, 680 * 16_384);
-        assert_eq!(memory.total_bytes, total);
-        assert!(parse_memory("incomplete", total).is_none());
+        assert_eq!(parse_used_bytes(stats, total), Some(680 * 16_384));
+        assert!(parse_used_bytes("incomplete", total).is_none());
+    }
+
+    #[test]
+    fn reads_the_memory_of_a_running_child() {
+        let mut child = std::process::Command::new("/bin/sleep").arg("5").spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let usage = engine_memory(Some(&child));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(matches!(usage, EngineMemory::Bytes(bytes) if bytes > 0));
+        assert!(matches!(engine_memory(None), EngineMemory::Idle));
     }
 }

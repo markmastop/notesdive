@@ -2392,6 +2392,7 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "keyring",
+ "libc",
  "notify",
  "reqwest",
  "serde",

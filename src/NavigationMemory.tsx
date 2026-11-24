@@ -2,10 +2,25 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { desktop } from "./api";
 
-type MemoryUsage = { usedBytes: number; totalBytes: number };
+type EngineMemory = "idle" | "unavailable" | { bytes: number };
+type MemoryUsage = {
+  usedBytes: number;
+  totalBytes: number;
+  qwen: EngineMemory;
+  whisper: EngineMemory;
+};
 
 const format = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
-const gibibytes = 1024 ** 3;
+const gibibyte = 1024 ** 3;
+const gib = (bytes: number) => `${format.format(bytes / gibibyte)} GiB`;
+
+function engineValue(memory: EngineMemory): string {
+  if (memory === "idle") return "Idle";
+  if (memory === "unavailable") return "—";
+  if (memory.bytes >= gibibyte) return gib(memory.bytes);
+  if (memory.bytes === 0) return "0 MiB";
+  return `${Math.max(1, Math.round(memory.bytes / 1024 ** 2))} MiB`;
+}
 
 export function NavigationMemory() {
   const [memory, setMemory] = useState<MemoryUsage | null>(null);
@@ -29,12 +44,23 @@ export function NavigationMemory() {
   }, []);
 
   if (!memory || memory.totalBytes <= 0) return null;
-  const { usedBytes, totalBytes } = memory;
-  const value = `${format.format(usedBytes / gibibytes)} / ${format.format(totalBytes / gibibytes)} GiB`;
-
+  const { usedBytes, totalBytes, qwen, whisper } = memory;
+  const used = `${format.format(usedBytes / gibibyte)} / ${gib(totalBytes)}`;
+  const available = gib(totalBytes - usedBytes);
   const percent = Math.round(100 * usedBytes / totalBytes);
-  return <div className="rail-memory" title={`Mac memory used · ${value}`}>
-    <span aria-hidden="true">{percent}%</span>
-    <meter aria-label="Mac memory used" aria-valuetext={value} min={0} max={totalBytes} value={usedBytes} />
-  </div>;
+
+  return <dl className="rail-memory" aria-label="Mac and model memory">
+    <div title={`Estimated Mac RAM in use: ${used}`}>
+      <dt>Used</dt><dd>{percent}%</dd>
+      <meter aria-label="Mac memory used" aria-valuetext={used} min={0} max={totalBytes} value={usedBytes} />
+    </div>
+    <div title={`Estimated Mac RAM available: ${available}, including reclaimable cache`}>
+      <dt><abbr title="Estimated available RAM">Avail.</abbr></dt><dd>{available}</dd>
+    </div>
+    {([["Qwen", qwen], ["Whisper", whisper]] as const).map(([name, usage]) => (
+      <div key={name} title={`${name} · ${usage === "unavailable" ? "Measurement unavailable" : engineValue(usage)}`}>
+        <dt>{name}</dt><dd>{engineValue(usage)}</dd>
+      </div>
+    ))}
+  </dl>;
 }

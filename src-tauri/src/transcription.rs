@@ -72,6 +72,17 @@ impl Job {
     }
 }
 impl TranscriptionState {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn memory_usage(&self) -> crate::system_memory::EngineMemory {
+        use crate::system_memory::{engine_memory, EngineMemory};
+        let Ok(job) = self.job.lock() else { return EngineMemory::Unavailable };
+        let Some(job) = job.as_ref() else { return EngineMemory::Idle };
+        let Ok(progress) = job.progress.lock() else { return EngineMemory::Unavailable };
+        if progress.phase != "transcribing" { return EngineMemory::Idle }
+        drop(progress);
+        let Ok(child) = job.child.lock() else { return EngineMemory::Unavailable };
+        engine_memory(child.as_ref())
+    }
     pub fn shutdown(&self) {
         if let Ok(job) = self.job.lock() { if let Some(job) = job.as_ref() { job.stop(); } }
         if let Ok(mut recording) = self.recording.lock() { recording.take(); }
