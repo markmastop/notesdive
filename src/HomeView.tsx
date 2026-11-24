@@ -1,3 +1,4 @@
+import { DashboardMemory } from "./DashboardMemory";
 import { DocumentActions } from "./DocumentActions";
 import { DocumentIcon } from "./DocumentIcon";
 import { ProjectIcon } from "./ProjectIcon";
@@ -348,6 +349,7 @@ export function HomeView({
           </button>;
         })}
         {(loading || cloud.tasksLoading) && <small role="status">Checking tasks…</small>}
+        <DashboardMemory />
       </section>
       <div className="cockpit-layout">
           <section className="dashboard-panel cockpit-streams" aria-label="Streams">

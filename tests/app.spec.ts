@@ -32,6 +32,7 @@ test.beforeEach(async ({ page }) => {
     const directories: Record<string, string[]> = {};
     const unavailable = new Set<string>();
     let failSave = false;
+    const memory = { usedBytes: 8 * 1024 ** 3, totalBytes: 16 * 1024 ** 3 };
     const scans = { lists: 0, reads: 0, paused: false, releases: [] as (() => void)[] };
     const fullscreen = { active: false, fail: false, delay: false, finish: null as null | (() => void), calls: [] as boolean[] };
     let projects = JSON.parse(localStorage.getItem("test-projects") || '{"active":null,"projects":[],"library":null,"revision":"legacy"}');
@@ -101,6 +102,7 @@ test.beforeEach(async ({ page }) => {
           command: string,
           args: Record<string, string | number> = {},
         ) => {
+          if (command === "system_memory") return { ...memory };
           if (command === "plugin:window|is_fullscreen") return fullscreen.active;
           if (command === "plugin:window|set_fullscreen") {
             if (fullscreen.fail) throw "Fullscreen unavailable";
@@ -396,6 +398,7 @@ test.beforeEach(async ({ page }) => {
       },
       __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
       __test: {
+        memory,
         transcription,
         research,
         directories,
@@ -1641,6 +1644,20 @@ test("project selection scopes project Files and Tasks while Home remains global
   await page.getByRole("button", { name: "Close project Only research", exact: true }).click();
   await expect(page.getByLabel("Selected project")).toHaveCount(0);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("test-projects")!).active)).toBeNull();
+});
+
+test("Home updates the Mac memory meter while open", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/");
+  const memory = page.getByRole("meter", { name: "Mac memory used" });
+  await expect(memory).toHaveAttribute("aria-valuetext", "8 / 16 GiB");
+  await page.evaluate(() => { (window as any).__test.memory.usedBytes = 10 * 1024 ** 3; });
+  await page.clock.runFor(5_000);
+  await expect(memory).toHaveAttribute("aria-valuetext", "10 / 16 GiB");
+  await page.setViewportSize({ width: 760, height: 520 });
+  await expect(memory).toBeVisible();
+  await page.getByRole("button", { name: "All files", exact: true }).click();
+  await expect(memory).toHaveCount(0);
 });
 
 test("Home finds work across project folders and completes a task", async ({ page }) => {

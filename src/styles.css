@@ -2721,7 +2721,11 @@ button svg {
 .cockpit-attention > button:hover, .cockpit-attention > button[aria-pressed="true"] { background: #efdfd1; }
 .cockpit-attention > button:disabled { opacity: .65; }
 .cockpit-attention > button > span { font-weight: 600; }
-.cockpit-attention > small { margin-left: auto; }
+.dashboard-memory { display: flex; align-items: center; gap: 8px; margin-left: auto; color: #67574a; font-variant-numeric: tabular-nums; }
+.dashboard-memory span { white-space: nowrap; }
+.dashboard-memory strong { font-weight: 600; }
+.dashboard-memory meter { appearance: none; width: 62px; height: 10px; }
+.dashboard-memory meter::-webkit-meter-optimum-value { background: #85543d; }
 .cockpit-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 22px; }
 .cockpit-sidebar { display: grid; gap: 24px; min-width: 0; }
 .cockpit-layout .dashboard-panel { grid-area: auto; padding: 0; background: transparent; border: 0; }
