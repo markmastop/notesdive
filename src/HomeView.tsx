@@ -15,6 +15,7 @@ import {
   Tablet,
 } from "lucide-react";
 import type { RemarkableScopeData } from "./useRemarkableScope";
+import { useLocalMode } from "./networkMode";
 import { remarkableApi } from "./remarkable";
 import { desktop, type Folder } from "./api";
 import { folderName, type ProjectTodo, type Projects } from "./projects";
@@ -88,14 +89,17 @@ export function HomeView({
   const [taskLimit, setTaskLimit] = useState(5);
   const [documentLimit, setDocumentLimit] = useState(5);
   const [destination, setDestination] = useState("");
-  const [remarkableConnected, setRemarkableConnected] = useState(false);
+  const local = useLocalMode();
+  const [connected, setRemarkableConnected] = useState(false);
+  const remarkableConnected = !local && connected;
   useEffect(() => {
+    if (local || !desktop) return;
     let alive = true;
-    if (desktop) void remarkableApi.status()
+    void remarkableApi.status()
       .then((connected) => { if (alive) setRemarkableConnected(connected); })
       .catch(() => { if (alive) setRemarkableConnected(false); });
     return () => { alive = false; };
-  }, [refresh]);
+  }, [local, refresh]);
   const library = config.library ?? null;
   const [clock, setClock] = useState(() => new Date());
   const [attention, setAttention] = useState<Attention | null>(null);
@@ -418,7 +422,7 @@ export function HomeView({
         </aside>
       </div>
       <p className="local-footnote">
-        {scope?.remarkableFolders?.length ? "Local files stay in your folders. reMarkable documents stay in reMarkable Cloud." : "On your device. Your notes stay in your folders."}
+        {remarkableConnected && scope?.remarkableFolders?.length ? "Local files stay in your folders. reMarkable documents stay in reMarkable Cloud." : "On your device. Your notes stay in your folders."}
       </p>
     </section>
   );
