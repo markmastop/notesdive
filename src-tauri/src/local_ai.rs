@@ -10,11 +10,17 @@ use tauri_plugin_dialog::DialogExt;
 type Result<T> = std::result::Result<T, String>;
 
 struct Model { id: &'static str, name: &'static str, repo: &'static str, revision: &'static str, file: &'static str, size: u64, sha: &'static str, memory: &'static str, context_sizes: &'static [usize] }
-const MODELS: [Model; 3] = [
+const MODELS: [Model; 4] = [
     Model {
         id: "qwen3.5-4b", name: "Qwen3.5 4B · Recommended", repo: "ggml-org/Qwen3.5-4B-GGUF",
         revision: "8d43d974efc48399cb58957ad49c8b26bf5a109c", file: "Qwen3.5-4B-Q4_K_M.gguf",
         size: 3032091584, sha: "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14",
+        memory: "Tested on a Mac with 16 GB", context_sizes: &[16_384, 32_768],
+    },
+    Model {
+        id: "qwen3.5-9b", name: "Qwen3.5 9B · Larger", repo: "bartowski/Qwen_Qwen3.5-9B-GGUF",
+        revision: "182be2fd6c7bc44887d88a91cb03ff009cc9f549", file: "Qwen_Qwen3.5-9B-Q4_K_M.gguf",
+        size: 6169341984, sha: "d784ce9eda1a5a7b51e8f705a9e6310844bf4f173654d115823c775fdea56d43",
         memory: "Tested on a Mac with 16 GB", context_sizes: &[16_384, 32_768],
     },
     Model { id: "qwen3-4b", name: "Qwen3 4B · Compact", repo: "Qwen/Qwen3-4B-GGUF", revision: "bc640142c66e1fdd12af0bd68f40445458f3869b", file: "Qwen3-4B-Q4_K_M.gguf", size: 2497280256, sha: "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5", memory: "8 GB minimum; 16 GB recommended", context_sizes: &[8_192] },
@@ -351,7 +357,7 @@ mod tests {
     use super::*;
     #[test]
     fn catalogue_is_pinned_and_rejects_paths() {
-        for m in &MODELS { assert_eq!(m.sha.len(),64); assert_eq!(m.revision.len(),40); assert!(download_url(m).starts_with("https://huggingface.co/")); assert!(m.repo.starts_with("Qwen/") || m.repo.starts_with("ggml-org/")); assert!(!m.file.contains('/')); }
+        for m in &MODELS { assert_eq!(m.sha.len(),64); assert_eq!(m.revision.len(),40); assert!(download_url(m).starts_with("https://huggingface.co/")); assert!(m.repo.starts_with("Qwen/") || m.repo.starts_with("ggml-org/") || m.repo.starts_with("bartowski/")); assert!(!m.file.contains('/')); }
         for id in ["../model", "https://example.com", "qwen3:cloud", ""] { assert!(model(id).is_err()); }
     }
     #[test]
@@ -464,6 +470,31 @@ mod tests {
         let long = ask(780, Some(32_768)).unwrap();
         assert!(long.content.contains("12 december") && long.content.contains("Fatima"));
         assert!(!standard.truncated && !long.truncated);
+    }
+    #[test]
+    #[ignore = "Loads the verified 6.17 GB Qwen3.5 9B model and bundled runtime"]
+    fn live_qwen35_9b_dutch_summary() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+        let m = model("qwen3.5-9b").unwrap();
+        let state = LocalAiState::default();
+        let job = state.start().unwrap();
+        let message = Message {
+            role: "user".into(),
+            content: "Vat in één Nederlandse zin samen: De workshop is op 12 december. Fatima maakt het lesmateriaal.".into(),
+        };
+        let answer = tauri::async_runtime::block_on(generate(
+            &root.join("src-tauri/runtime/llama-server"),
+            &root.join("local-ai-test").join(m.file),
+            m,
+            &[message],
+            None,
+            &job,
+        ));
+        state.finish(&job);
+        let answer = answer.unwrap();
+        assert_eq!(answer.model, m.id);
+        assert!(answer.content.contains("12 december") && answer.content.contains("Fatima"));
+        assert!(!answer.truncated);
     }
     #[test]
     #[ignore = "Loads official Qwen weights to verify real context rejection and process cancellation"]

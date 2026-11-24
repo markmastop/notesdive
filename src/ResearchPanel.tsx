@@ -8,6 +8,8 @@ import { localAi, type LocalModel, type LocalProgress } from "./localAi";
 import { networkMode, setNetworkMode } from "./networkMode";
 import { researchApi, researchMarkdown, researchPrompt, researchSource, type ResearchProvider, type ResearchMessage, type ResearchModel, type ResearchSource } from "./research";
 
+const largerQwen = "qwen3.5-9b";
+
 type Turn = { provider: ResearchProvider; question: string; content: string; model: string; truncated: boolean; sources: ResearchSource[]; date: Date };
 export function ResearchPanel({ noteId, noteName, noteText, disabled, append, close }: {
   noteId: string | null; noteName: string | null; noteText: string; disabled: boolean;
@@ -139,9 +141,11 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
       const result = await localAi[action](id);
       setNotice(result === false ? "Import cancelled." : action === "remove" ? "Local model removed." : "Qwen is ready for offline use.");
       const installed = action !== "remove" && result !== false;
-      if (installed) setRequestedContext(null);
-      await refreshModels(installed ? id : undefined);
-      if (installed) setSettings(false);
+      const selectInstalled = installed && (id !== largerQwen || !model);
+      if (selectInstalled) setRequestedContext(null);
+      await refreshModels(selectInstalled ? id : undefined);
+      if (selectInstalled) setSettings(false);
+      else if (installed && id === largerQwen) setNotice("Qwen3.5 9B is ready. Select it under Local model.");
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); setProgress(null); setStopping(false); }
   };
@@ -242,10 +246,11 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
         <small>Your key is stored in the system keychain. Free model availability and request limits vary.</small>
       </section>}
 
-      <label>{local ? "Local model" : "Free model"}<select aria-label={local ? "Local research model" : "Free research model"} value={model} disabled={busy || loadingModels || !models.length} onChange={(e) => setModel(e.target.value)}>
+      <label>{local ? "Local model" : "Free model"}<select aria-label={local ? "Local research model" : "Free research model"} value={model} disabled={busy || loadingModels || !models.length} onChange={(e) => { setModel(e.target.value); setRequestedContext(null); }}>
         {!models.length && <option value="">{loadingModels ? "Loading models…" : "No model installed"}</option>}
         {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
       </select></label>
+      {local && model === largerQwen && <small>On a 16 GB Mac, finish any Whisper transcription before using 9B, especially with 32k context.</small>}
       {contextSizes.length > 1 && <label>Local context
         <select value={contextTokens} disabled={busy || loadingModels} onChange={(event) => setRequestedContext(Number(event.target.value))}>
           {contextSizes.map((size, index) => <option key={size} value={size}>
