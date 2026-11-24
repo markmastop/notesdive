@@ -4,7 +4,7 @@ use reqwest::Client;
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{fs, io::{Read, Write}, net::TcpListener, path::{Path, PathBuf}, process::{Child, Command, Stdio}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}, time::{Duration, Instant}};
+use std::{collections::HashMap, fs, io::{Read, Write}, net::TcpListener, path::{Path, PathBuf}, process::{Child, Command, Stdio}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}, time::{Duration, Instant}};
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 type Result<T> = std::result::Result<T, String>;
@@ -27,9 +27,43 @@ pub struct ModelStatus { id: String, name: String, bytes: u64, memory: String, i
 #[derive(Default, Clone, Serialize)]
 pub struct Progress { phase: String, received: u64, total: u64, content: String }
 #[derive(Default)]
-pub struct LocalAiState { job: Mutex<Option<Arc<Job>>> }
+pub struct LocalAiState {
+    job: Mutex<Option<Arc<Job>>>,
+    verified: Arc<Mutex<HashMap<&'static str, ModelFileStamp>>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ModelFileStamp {
+    #[cfg(unix)]
+    identity: (u64, u64),
+    #[cfg(unix)]
+    size: u64,
+    #[cfg(unix)]
+    modified: (i64, i64),
+    #[cfg(unix)]
+    changed: (i64, i64),
+}
+
+#[cfg(unix)]
+fn model_file_stamp(metadata: &fs::Metadata) -> Option<ModelFileStamp> {
+    use std::os::unix::fs::MetadataExt;
+    Some(ModelFileStamp {
+        identity: (metadata.dev(), metadata.ino()),
+        size: metadata.len(),
+        modified: (metadata.mtime(), metadata.mtime_nsec()),
+        changed: (metadata.ctime(), metadata.ctime_nsec()),
+    })
+}
+
+#[cfg(not(unix))]
+fn model_file_stamp(_: &fs::Metadata) -> Option<ModelFileStamp> { None }
 #[derive(Default)]
-struct Job { cancel: AtomicBool, child: Mutex<Option<Child>>, progress: Mutex<Progress> }
+struct Job {
+    cancel: AtomicBool,
+    child: Mutex<Option<Child>>,
+    progress: Mutex<Progress>,
+    verified: Arc<Mutex<HashMap<&'static str, ModelFileStamp>>>,
+}
 impl Job {
     fn check(&self) -> Result<()> { if self.cancel.load(Ordering::Relaxed) { Err("Local AI stopped.".into()) } else { Ok(()) } }
     fn phase(&self, value: &str) { if let Ok(mut p) = self.progress.lock() { p.phase = value.into(); } }
@@ -51,7 +85,13 @@ impl LocalAiState {
     fn start(&self) -> Result<Arc<Job>> {
         let mut slot = self.job.lock().map_err(|e| e.to_string())?;
         if slot.is_some() { return Err("Local AI is already working. Wait or stop the current operation.".into()); }
-        let job = Arc::new(Job::default()); *slot = Some(job.clone()); Ok(job)
+        let job = Arc::new(Job {
+            cancel: AtomicBool::new(false),
+            child: Mutex::new(None),
+            progress: Mutex::new(Progress::default()),
+            verified: self.verified.clone(),
+        });
+        *slot = Some(job.clone()); Ok(job)
     }
     fn finish(&self, job: &Arc<Job>) { job.stop(); if let Ok(mut slot) = self.job.lock() { *slot = None; } }
     pub fn shutdown(&self) { if let Ok(slot) = self.job.lock() { if let Some(job) = slot.as_ref() { job.stop(); } } }
@@ -81,13 +121,43 @@ pub fn local_ai_progress(state: tauri::State<'_, LocalAiState>) -> Result<Progre
 #[tauri::command]
 pub fn local_ai_cancel(state: tauri::State<'_, LocalAiState>) { state.shutdown(); }
 
-fn verify(path: &Path, m: &Model, job: &Job) -> Result<()> {
+fn model_metadata(path: &Path, m: &Model) -> Result<fs::Metadata> {
+    fs::metadata(path).ok().filter(|metadata| metadata.is_file() && metadata.len() == m.size)
+        .ok_or_else(|| "The model file is incomplete. Download or import it again.".into())
+}
+
+fn verify(path: &Path, m: &Model, job: &Job) -> Result<Option<ModelFileStamp>> {
     job.phase("verifying");
-    if !installed(path, m) { return Err("The model file is incomplete. Download or import it again.".into()); }
+    let stamp = model_file_stamp(&model_metadata(path, m)?);
     let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
+    if file_metadata_stamp(&file)? != stamp { return Err("The model file changed during verification. Try again.".into()); }
     let mut hash = Sha256::new(); let mut buffer = vec![0; 1024 * 1024];
     loop { job.check()?; let n = file.read(&mut buffer).map_err(|e| e.to_string())?; if n == 0 { break; } hash.update(&buffer[..n]); }
+    job.check()?;
     if format!("{:x}", hash.finalize()) != m.sha { return Err("Model checksum mismatch. Remove the file and download the matching model again.".into()); }
+    if file_metadata_stamp(&file)? != stamp || model_file_stamp(&model_metadata(path, m)?) != stamp {
+        return Err("The model file changed during verification. Try again.".into());
+    }
+    Ok(stamp)
+}
+
+fn file_metadata_stamp(file: &fs::File) -> Result<Option<ModelFileStamp>> {
+    Ok(model_file_stamp(&file.metadata().map_err(|error| error.to_string())?))
+}
+
+fn verify_installed(path: &Path, m: &Model, job: &Job) -> Result<()> {
+    job.check()?;
+    let stamp = model_file_stamp(&model_metadata(path, m)?);
+    {
+        let mut verified = job.verified.lock().map_err(|error| error.to_string())?;
+        if stamp.is_some() && verified.get(m.id).copied() == stamp {
+            return Ok(());
+        }
+        verified.remove(m.id);
+    }
+    if let Some(stamp) = verify(path, m, job)? {
+        job.verified.lock().map_err(|error| error.to_string())?.insert(m.id, stamp);
+    }
     Ok(())
 }
 fn download_url(m: &Model) -> String { format!("https://huggingface.co/{}/resolve/{}/{}", m.repo, m.revision, m.file) }
@@ -165,6 +235,7 @@ pub fn local_ai_remove(app: tauri::AppHandle, state: tauri::State<'_, LocalAiSta
     let m = model(&id)?; let root = models_dir(&app)?;
     let slot = state.job.lock().map_err(|e| e.to_string())?;
     if slot.is_some() { return Err("Stop local AI before removing a model.".into()); }
+    state.verified.lock().map_err(|error| error.to_string())?.remove(m.id);
     match fs::remove_file(root.join(m.file)) { Ok(()) => Ok(()), Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(e) => Err(e.to_string()) }
 }
 
@@ -208,7 +279,7 @@ async fn generate(executable: &Path, weights: &Path, m: &'static Model, messages
     // below enforces the actual prompt budget, including conversation history.
     let messages = history(messages, if context > 8_192 { 512_000 } else { 64_000 })?;
     let verify_path = weights.to_path_buf(); let work = job.clone();
-    tauri::async_runtime::spawn_blocking(move || verify(&verify_path, m, &work)).await.map_err(|e| e.to_string())??;
+    tauri::async_runtime::spawn_blocking(move || verify_installed(&verify_path, m, &work)).await.map_err(|e| e.to_string())??;
     job.check()?; job.phase("loading");
     let temporary = tempfile::tempdir().map_err(|e| e.to_string())?;
     let key = uuid::Uuid::new_v4().to_string();
@@ -302,6 +373,50 @@ mod tests {
         assert!(job_check_import(&source,root.path(),&m,&Job::default()).is_err());
         assert!(!root.path().join("model.gguf").exists());
         assert_eq!(fs::read_dir(root.path()).unwrap().count(),1);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn reuses_verification_until_the_model_is_modified_or_replaced() {
+        let model = Model {
+            id: "test", name: "Test", repo: "", revision: "", file: "test.gguf",
+            size: 4, sha: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+            memory: "", context_sizes: &[8_192],
+        };
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join(model.file);
+        fs::write(&path, b"test").unwrap();
+        let state = LocalAiState::default();
+
+        let job = state.start().unwrap();
+        verify_installed(&path, &model, &job).unwrap();
+        assert_eq!(job.progress.lock().unwrap().phase, "verifying");
+        state.finish(&job);
+
+        let job = state.start().unwrap();
+        verify_installed(&path, &model, &job).unwrap();
+        assert!(job.progress.lock().unwrap().phase.is_empty());
+        state.finish(&job);
+
+        // An in-place write must invalidate the cache even with the original mtime.
+        let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        let modified = file.metadata().unwrap().modified().unwrap();
+        (&file).write_all(b"fail").unwrap();
+        file.set_modified(modified).unwrap();
+        let job = state.start().unwrap();
+        assert!(verify_installed(&path, &model, &job).unwrap_err().contains("checksum"));
+        state.finish(&job);
+
+        fs::write(&path, b"test").unwrap();
+        let job = state.start().unwrap();
+        verify_installed(&path, &model, &job).unwrap();
+        state.finish(&job);
+
+        let replacement = root.path().join("replacement.gguf");
+        fs::write(&replacement, b"fail").unwrap();
+        fs::rename(replacement, &path).unwrap();
+        let job = state.start().unwrap();
+        assert!(verify_installed(&path, &model, &job).unwrap_err().contains("checksum"));
+        state.finish(&job);
     }
     #[test]
     fn parses_stream_without_exposing_reasoning_and_marks_limits() {
