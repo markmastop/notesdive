@@ -2246,6 +2246,17 @@ button svg {
 }
 .notes-reader-header .editor-mode button {
   padding: 5px 7px;
+  color: #695849;
+}
+.notes-reader-header .editor-mode button[aria-pressed="true"] {
+  color: #493b2e;
+}
+.notes-reader-header .save-status,
+.notes-reader-header > .topbar-actions > .icon-button {
+  color: #695849;
+}
+.notes-reader-header .save-status.unsaved {
+  color: #80561e;
 }
 .notes-reader-header .toolbar-divider {
   margin: 0 2px;
@@ -2256,8 +2267,12 @@ button svg {
   gap: 5px;
   font-size: 11px;
   white-space: nowrap;
-  color: #79634c;
+  color: #65513f;
   background: #fffdf9;
+}
+.note-download[open] > summary,
+.note-download > summary:hover:not([aria-disabled="true"]) {
+  background: #f2ebe1;
 }
 .document-pdf-slot { display: flex; min-width: 0; }
 .notes-reader-header .remarkable-export-controls {
@@ -3052,7 +3067,7 @@ button svg {
   background: #fffdf9;
   box-shadow: 0 4px 16px #39261420;
 }
-.note-download-chevron { margin-left: 1px; opacity: .8; }
+.note-download-chevron { margin-left: 1px; }
 .note-download-options button {
   display: flex;
   align-items: center;
@@ -3067,8 +3082,8 @@ button svg {
   font-size: 12px;
 }
 .note-download-options button:hover,
-.note-download-options button:focus-visible { background: #f0e9df; }
-.note-download-options button svg { color: #79634c; }
+.note-download-options button:focus-visible { background: #f2ebe1; }
+.note-download-options button svg { color: #695849; }
 .note-download-options small {
   margin-left: auto;
   color: #6e5a48;
@@ -3078,3 +3093,9 @@ button svg {
 .note-download-options button[aria-expanded="true"] .note-pdf-chevron { transform: rotate(90deg); }
 .note-pdf-options { margin: 1px 0 3px 14px; padding-left: 8px; border-left: 1px solid var(--border); }
 .note-pdf-options button { padding-block: 5px; }
+.note-pdf-options small {
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: #365647;
+  background: #e2ece3;
+}
