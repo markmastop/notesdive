@@ -750,14 +750,6 @@ button svg {
   border-radius: 13px;
   box-shadow: 0 20px 100px #1e301b26;
 }
-.pdf-orientation-dialog {
-  width: 350px;
-  max-width: calc(100vw - 32px);
-  color: #3b3733;
-}
-.pdf-orientation-dialog::backdrop { background: #25302238; backdrop-filter: blur(4px); }
-.pdf-orientation-dialog label { margin-top: 18px; }
-.pdf-orientation-dialog select { width: 100%; padding: 8px; }
 .modal-icon {
   color: #917252;
   margin-bottom: 18px;
@@ -3053,11 +3045,39 @@ button svg {
   right: 0;
   z-index: 10;
   display: grid;
-  min-width: 110px;
-  padding: 4px;
+  min-width: 174px;
+  padding: 5px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--surface, #fff);
-  box-shadow: 0 4px 14px #0002;
+  background: #fffdf9;
+  box-shadow: 0 4px 16px #39261420;
 }
-.note-download-options button { justify-content: flex-start; }
+.note-download-chevron { margin-left: 1px; opacity: .8; }
+.note-download-options button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 7px;
+  border: 0;
+  border-radius: 5px;
+  color: #43382f;
+  text-align: left;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.note-download-options button:hover,
+.note-download-options button:focus-visible { background: #f0e9df; }
+.note-download-options button svg { color: #79634c; }
+.note-download-options small,
+.note-download-orientation {
+  margin-left: auto;
+  color: #6e5a48;
+  font-size: 11px;
+}
+.note-download-orientation { text-transform: capitalize; }
+.note-download-options .note-download-alternate {
+  padding: 4px 7px 5px 30px;
+  color: #6e5a48;
+  font-size: 11px;
+}

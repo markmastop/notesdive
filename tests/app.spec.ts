@@ -2158,15 +2158,13 @@ test("PDF export generates selectable Markdown text with document name", async (
   await page.getByRole("button", { name: "Welcome", exact: true }).click();
   await expect(page.getByLabel("Download note")).toBeVisible();
   await expect(page.locator(".topbar").getByRole("button", { name: "Export PDF", exact: true })).toBeHidden();
-  await exportNotePdf(page);
-  const orientation = page.getByRole("dialog", { name: "PDF page orientation" });
-  await expect(orientation.getByLabel("A4 orientation")).toHaveValue("portrait");
+  await page.getByLabel("Download note").click();
+  await expect(page.getByRole("button", { name: "PDF (portrait)", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(orientation).toBeHidden();
+  await expect(page.getByRole("button", { name: "PDF (portrait)", exact: true })).toBeHidden();
   expect(await page.evaluate(() => Boolean((window as any).__test.exportedPdf))).toBe(false);
-  await exportNotePdf(page);
-  await orientation.getByLabel("A4 orientation").selectOption("landscape");
-  await orientation.getByRole("button", { name: "Continue" }).click();
+  await page.getByLabel("Download note").click();
+  await page.getByRole("button", { name: "PDF · Landscape", exact: true }).click();
   const pdf = await exportedPdf(page);
   expect(pdf.pages[0].width).toBeCloseTo(841.89, 1);
   expect(pdf.pages[0].height).toBeCloseTo(595.28, 1);
@@ -2178,6 +2176,25 @@ test("PDF export generates selectable Markdown text with document name", async (
   await writeFile(testInfo.outputPath("generated-markdown.pdf"), Buffer.from(pdf.data, "base64"));
   await testInfo.attach("generated-markdown.pdf", { body: Buffer.from(pdf.data, "base64"), contentType: "application/pdf" });
 });
+
+test("PDF download defaults to landscape for a wide Markdown table", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    (window as any).__test.external("Wide table.md", [
+      "# Wide table", "", "| One | Two | Three | Four | Five | Six |",
+      "| --- | --- | --- | --- | --- | --- |", "| A | B | C | D | E | F |",
+    ].join("\n"));
+  });
+  await page.getByRole("button", { name: "All files", exact: true }).click();
+  await page.getByRole("button", { name: "Wide table", exact: true }).click();
+  await page.getByLabel("Download note").click();
+  await expect(page.getByRole("button", { name: "PDF · Portrait", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "PDF (landscape)", exact: true }).click();
+  const pdf = await exportedPdf(page);
+  expect(pdf.pages[0].width).toBeCloseTo(841.89, 1);
+  expect(pdf.pages[0].height).toBeCloseTo(595.28, 1);
+});
+
 
 async function pdfPageImage(page: import("@playwright/test").Page, number: number, points: [number, number][] = []) {
   return page.evaluate(async ({ number, points }) => {
@@ -2279,7 +2296,7 @@ The complete themed deck.
   await exportNotePdf(page);
   expect((await exportedPdf(page)).pages).toHaveLength(4);
   await page.getByLabel("Download note").click();
-  await page.getByRole("button", { name: "PPTX", exact: true }).click();
+  await page.getByRole("button", { name: "PowerPoint (PPTX)", exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__test.exportedOffice?.extension)).toBe("pptx");
   const officeData = await page.evaluate(() => (window as any).__test.exportedOffice.data);
   const presentation = await JSZip.loadAsync(officeData, { base64: true });
@@ -3961,7 +3978,6 @@ test("project workspace tabs browse trees and edit documents inline", async ({ p
   await expect.poll(() => page.evaluate(() => (window as any).__test.files["Ideas/Deep/Project draft.md"])).toContain("Edited inside the project.");
   await expect(reader.getByLabel("Download note")).toBeVisible();
   await exportNotePdf(page);
-  await page.getByRole("dialog", { name: "PDF page orientation" }).getByRole("button", { name: "Continue" }).click();
   const documentPdf = await exportedPdf(page);
   expect(documentPdf.filename).toMatch(/^Project_draft_\d{8}\.pdf$/);
   const pdfText = documentPdf.pages.map((sheet) => sheet.text).join(" ");
@@ -5105,7 +5121,7 @@ test("Marp embedded theme fonts load offline in previews and fullscreen and are 
 
 async function exportNotePdf(page: import("@playwright/test").Page) {
   await page.getByLabel("Download note").click();
-  await page.getByRole("button", { name: "PDF", exact: true }).click();
+  await page.getByRole("button", { name: /^PDF( \(portrait\)| \(landscape\))?$/ }).click();
 }
 
 test("finds matches in the current note in Visual and Markdown modes", async ({ page }) => {
@@ -5143,7 +5159,7 @@ test("downloads a note as a real Word document and editable PowerPoint", async (
   await page.getByRole("button", { name: "Office export", exact: true }).click();
   async function download(format: string) {
     await page.getByLabel("Download note").click();
-    await page.getByRole("button", { name: format.toUpperCase(), exact: true }).click();
+    await page.getByRole("button", { name: format === "docx" ? "Word (DOCX)" : "PowerPoint (PPTX)", exact: true }).click();
     await expect.poll(() => page.evaluate(() => (window as any).__test.exportedOffice?.extension)).toBe(format);
     const result = await page.evaluate(() => (window as any).__test.exportedOffice);
     expect(result.filename).toMatch(new RegExp(`^Office_export_\\d{8}\\.${format}$`));

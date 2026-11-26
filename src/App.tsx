@@ -28,6 +28,9 @@ import {
   PanelLeftOpen,
   Check,
   ChevronRight,
+  ChevronDown,
+  FileType,
+  Presentation,
   Circle,
   FilePlus2,
   Download,
@@ -115,8 +118,6 @@ export default function App() {
   const [tab, setTab] = useState<Page>("home");
   const [exporting, setExporting] = useState(false);
   const [pdfHeader, setPdfHeader] = useState<HTMLDivElement | null>(null);
-  const pdfOrientationDialog = useRef<HTMLDialogElement>(null);
-  const [pdfOrientation, setPdfOrientation] = useState<PdfOrientation>("portrait");
   const documentExport = useRef<AbortController | null>(null);
   const [viewDocument, setViewDocument] = useState(false);
   const [noteDestination, setNoteDestination] = useState("");
@@ -841,22 +842,12 @@ export default function App() {
     } catch (error) { if (!controller.signal.aborted) session.report(error); }
     finally { if (documentExport.current === controller) { documentExport.current = null; setExporting(false); } }
   };
-  useEffect(() => {
-    const dialog = pdfOrientationDialog.current;
-    return () => {
-      dialog?.close();
-      documentExport.current?.abort();
-    };
-  }, [state.folder?.path, state.note?.path, assetSelection?.folder, assetSelection?.path, viewDocument]);
+  useEffect(() => () => documentExport.current?.abort(),
+    [state.folder?.path, state.note?.path, assetSelection?.folder, assetSelection?.path, viewDocument]);
   const documentPdfButton = <button className="quiet-button document-pdf-button" aria-label="Export PDF"
-    title={marp && !assetSelection ? "Download all slides as PDF, including the presentation theme" : "Download this document as PDF"}
+    title="Download this document as PDF"
     disabled={exporting || state.busy || assetLoading || !!assetError || (!!assetSelection && !asset)}
-    onClick={() => {
-      if (!assetSelection && state.note && !marp) {
-        setPdfOrientation(suggestedMarkdownPdfOrientation(state.text));
-        pdfOrientationDialog.current?.showModal();
-      } else void exportDocument();
-    }}>{exporting ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />}<span>{exporting ? "Preparing…" : "PDF"}</span></button>;
+    onClick={() => void exportDocument()}>{exporting ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />}<span>{exporting ? "Preparing…" : "PDF"}</span></button>;
   const documentVisible = (tab === "notes" || tab === "projects") && viewDocument && (!!remarkableSelection || !!assetSelection || !!state.note);
 
   const readerRef = useRef<HTMLElement>(null);
@@ -897,29 +888,49 @@ export default function App() {
       window.removeEventListener("focusin", dismiss);
     };
   }, []);
-  const noteDownload = <details key={state.note?.path} ref={downloadRef} className="note-download" onKeyDown={(event) => {
-    if (event.key === "Escape" && event.currentTarget.open) {
-      event.stopPropagation();
-      event.currentTarget.open = false;
-      event.currentTarget.querySelector("summary")?.focus();
+  const [suggestedOrientation, setSuggestedOrientation] = useState<PdfOrientation>("portrait");
+  const alternateOrientation = suggestedOrientation === "portrait" ? "landscape" : "portrait";
+  const downloadNote = (format: "pdf" | "docx" | "pptx", orientation?: PdfOrientation) => {
+    const menu = downloadRef.current;
+    if (menu) {
+      menu.open = false;
+      menu.querySelector("summary")?.focus();
     }
-  }}>
+    void exportDocument(orientation, format);
+  };
+  const noteDownload = <details key={JSON.stringify([state.folder?.path, state.note?.path])} ref={downloadRef}
+    className="note-download" onKeyDown={(event) => {
+      if (event.key === "Escape" && event.currentTarget.open) {
+        event.stopPropagation();
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector("summary")?.focus();
+      }
+    }}>
     <summary className="quiet-button document-pdf-button" aria-label="Download note"
       aria-disabled={exporting || state.busy}
-      onClick={(event) => { if (exporting || state.busy) event.preventDefault(); }}>
+      onClick={(event) => {
+        if (exporting || state.busy) event.preventDefault();
+        else if (!marp && !downloadRef.current?.open) setSuggestedOrientation(suggestedMarkdownPdfOrientation(state.text));
+      }}>
       {exporting ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />}
-      {exporting ? "Preparing…" : "Download"}
+      {exporting ? "Preparing…" : "Download"}<ChevronDown className="note-download-chevron" size={12} aria-hidden="true" />
     </summary>
-    <div className="note-download-options">
-      {(["pdf", "docx", "pptx"] as const).map((format) => <button key={format} className="quiet-button"
-        disabled={exporting || state.busy} onClick={(event) => {
-          const menu = event.currentTarget.closest("details");
-          if (menu) { menu.open = false; menu.querySelector("summary")?.focus(); }
-          if (format === "pdf" && !marp) {
-            setPdfOrientation(suggestedMarkdownPdfOrientation(state.text));
-            pdfOrientationDialog.current?.showModal();
-          } else void exportDocument(undefined, format);
-        }}>{format.toUpperCase()}</button>)}
+    <div className="note-download-options" role="group" aria-label="Download formats">
+      <button type="button" disabled={exporting || state.busy} aria-label={marp ? "PDF" : `PDF (${suggestedOrientation})`}
+        onClick={() => downloadNote("pdf", marp ? undefined : suggestedOrientation)}>
+        <FileText size={15} /><span>PDF</span>
+        {!marp && <span className="note-download-orientation">{suggestedOrientation}</span>}
+      </button>
+      {!marp && <button type="button" disabled={exporting || state.busy} className="note-download-alternate"
+        onClick={() => downloadNote("pdf", alternateOrientation)}>
+        <span>PDF · {alternateOrientation === "portrait" ? "Portrait" : "Landscape"}</span>
+      </button>}
+      <button type="button" disabled={exporting || state.busy} aria-label="Word (DOCX)" onClick={() => downloadNote("docx")}>
+        <FileType size={15} /><span>Word</span><small>.docx</small>
+      </button>
+      <button type="button" disabled={exporting || state.busy} aria-label="PowerPoint (PPTX)" onClick={() => downloadNote("pptx")}>
+        <Presentation size={15} /><span>PowerPoint</span><small>.pptx</small>
+      </button>
     </div>
   </details>;
 
@@ -1565,27 +1576,6 @@ export default function App() {
           <Search size={16} /><span>Research</span>{researchOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
         </button>
       </div>
-
-      <dialog ref={pdfOrientationDialog} className="modal pdf-orientation-dialog" aria-labelledby="pdf-orientation-title"
-        onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}>
-        <form onSubmit={(event) => {
-          event.preventDefault();
-          pdfOrientationDialog.current?.close();
-          void exportDocument(pdfOrientation);
-        }}>
-          <h2 id="pdf-orientation-title">PDF page orientation</h2>
-          <label htmlFor="pdf-orientation">A4 orientation</label>
-          <select id="pdf-orientation" value={pdfOrientation}
-            onChange={(event) => setPdfOrientation(event.target.value === "landscape" ? "landscape" : "portrait")}>
-            <option value="portrait">Portrait</option>
-            <option value="landscape">Landscape</option>
-          </select>
-          <div className="modal-actions">
-            <button type="button" onClick={() => pdfOrientationDialog.current?.close()}>Cancel</button>
-            <button type="submit" className="primary-button">Continue</button>
-          </div>
-        </form>
-      </dialog>
 
       {modal && (
         <div
