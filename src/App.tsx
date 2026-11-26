@@ -889,7 +889,7 @@ export default function App() {
     };
   }, []);
   const [suggestedOrientation, setSuggestedOrientation] = useState<PdfOrientation>("portrait");
-  const alternateOrientation = suggestedOrientation === "portrait" ? "landscape" : "portrait";
+  const [pdfOptionsOpen, setPdfOptionsOpen] = useState(false);
   const downloadNote = (format: "pdf" | "docx" | "pptx", orientation?: PdfOrientation) => {
     const menu = downloadRef.current;
     if (menu) {
@@ -910,21 +910,36 @@ export default function App() {
       aria-disabled={exporting || state.busy}
       onClick={(event) => {
         if (exporting || state.busy) event.preventDefault();
-        else if (!marp && !downloadRef.current?.open) setSuggestedOrientation(suggestedMarkdownPdfOrientation(state.text));
+        else if (!downloadRef.current?.open) {
+          setPdfOptionsOpen(false);
+          if (!marp) setSuggestedOrientation(suggestedMarkdownPdfOrientation(state.text));
+        }
       }}>
       {exporting ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />}
       {exporting ? "Preparing…" : "Download"}<ChevronDown className="note-download-chevron" size={12} aria-hidden="true" />
     </summary>
     <div className="note-download-options" role="group" aria-label="Download formats">
-      <button type="button" disabled={exporting || state.busy} aria-label={marp ? "PDF" : `PDF (${suggestedOrientation})`}
-        onClick={() => downloadNote("pdf", marp ? undefined : suggestedOrientation)}>
+      {marp ? <button type="button" disabled={exporting || state.busy} onClick={() => downloadNote("pdf")}>
         <FileText size={15} /><span>PDF</span>
-        {!marp && <span className="note-download-orientation">{suggestedOrientation}</span>}
-      </button>
-      {!marp && <button type="button" disabled={exporting || state.busy} className="note-download-alternate"
-        onClick={() => downloadNote("pdf", alternateOrientation)}>
-        <span>PDF · {alternateOrientation === "portrait" ? "Portrait" : "Landscape"}</span>
-      </button>}
+      </button> : <div onKeyDown={(event) => {
+        if (event.key === "Escape" && pdfOptionsOpen) {
+          event.stopPropagation();
+          setPdfOptionsOpen(false);
+          event.currentTarget.querySelector("button")?.focus();
+        }
+      }}>
+        <button type="button" disabled={exporting || state.busy} aria-expanded={pdfOptionsOpen}
+          aria-controls="note-pdf-options" onClick={() => setPdfOptionsOpen((open) => !open)}>
+          <FileText size={15} /><span>PDF</span><ChevronRight className="note-pdf-chevron" size={13} aria-hidden="true" />
+        </button>
+        <div id="note-pdf-options" hidden={!pdfOptionsOpen} role="group" aria-label="PDF orientation" className="note-pdf-options">
+          {(["portrait", "landscape"] as const).map((orientation) => <button type="button" key={orientation}
+            disabled={exporting || state.busy} onClick={() => downloadNote("pdf", orientation)}>
+            <span>{orientation === "portrait" ? "Portrait" : "Landscape"}</span>
+            {orientation === suggestedOrientation && <small>Suggested</small>}
+          </button>)}
+        </div>
+      </div>}
       <button type="button" disabled={exporting || state.busy} aria-label="Word (DOCX)" onClick={() => downloadNote("docx")}>
         <FileType size={15} /><span>Word</span><small>.docx</small>
       </button>

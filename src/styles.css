@@ -3069,15 +3069,12 @@ button svg {
 .note-download-options button:hover,
 .note-download-options button:focus-visible { background: #f0e9df; }
 .note-download-options button svg { color: #79634c; }
-.note-download-options small,
-.note-download-orientation {
+.note-download-options small {
   margin-left: auto;
   color: #6e5a48;
   font-size: 11px;
 }
-.note-download-orientation { text-transform: capitalize; }
-.note-download-options .note-download-alternate {
-  padding: 4px 7px 5px 30px;
-  color: #6e5a48;
-  font-size: 11px;
-}
+.note-pdf-chevron { margin-left: auto; }
+.note-download-options button[aria-expanded="true"] .note-pdf-chevron { transform: rotate(90deg); }
+.note-pdf-options { margin: 1px 0 3px 14px; padding-left: 8px; border-left: 1px solid var(--border); }
+.note-pdf-options button { padding-block: 5px; }

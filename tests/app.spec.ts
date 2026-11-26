@@ -2159,12 +2159,18 @@ test("PDF export generates selectable Markdown text with document name", async (
   await expect(page.getByLabel("Download note")).toBeVisible();
   await expect(page.locator(".topbar").getByRole("button", { name: "Export PDF", exact: true })).toBeHidden();
   await page.getByLabel("Download note").click();
-  await expect(page.getByRole("button", { name: "PDF (portrait)", exact: true })).toBeVisible();
+  const pdfToggle = page.getByRole("button", { name: "PDF", exact: true });
+  const orientations = page.getByRole("group", { name: "PDF orientation" });
+  await expect(orientations).toBeHidden();
+  await pdfToggle.click();
+  await expect(orientations.getByRole("button", { name: "Portrait Suggested" })).toBeVisible();
+  await orientations.getByRole("button", { name: "Landscape", exact: true }).focus();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "PDF (portrait)", exact: true })).toBeHidden();
+  await expect(orientations).toBeHidden();
+  await expect(pdfToggle).toBeFocused();
   expect(await page.evaluate(() => Boolean((window as any).__test.exportedPdf))).toBe(false);
-  await page.getByLabel("Download note").click();
-  await page.getByRole("button", { name: "PDF · Landscape", exact: true }).click();
+  await pdfToggle.click();
+  await orientations.getByRole("button", { name: "Landscape", exact: true }).click();
   const pdf = await exportedPdf(page);
   expect(pdf.pages[0].width).toBeCloseTo(841.89, 1);
   expect(pdf.pages[0].height).toBeCloseTo(595.28, 1);
@@ -2177,7 +2183,7 @@ test("PDF export generates selectable Markdown text with document name", async (
   await testInfo.attach("generated-markdown.pdf", { body: Buffer.from(pdf.data, "base64"), contentType: "application/pdf" });
 });
 
-test("PDF download defaults to landscape for a wide Markdown table", async ({ page }) => {
+test("PDF download suggests landscape for a wide Markdown table", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => {
     (window as any).__test.external("Wide table.md", [
@@ -2188,8 +2194,9 @@ test("PDF download defaults to landscape for a wide Markdown table", async ({ pa
   await page.getByRole("button", { name: "All files", exact: true }).click();
   await page.getByRole("button", { name: "Wide table", exact: true }).click();
   await page.getByLabel("Download note").click();
-  await expect(page.getByRole("button", { name: "PDF · Portrait", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "PDF (landscape)", exact: true }).click();
+  await page.getByRole("button", { name: "PDF", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Portrait", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Landscape Suggested", exact: true }).click();
   const pdf = await exportedPdf(page);
   expect(pdf.pages[0].width).toBeCloseTo(841.89, 1);
   expect(pdf.pages[0].height).toBeCloseTo(595.28, 1);
@@ -5121,7 +5128,10 @@ test("Marp embedded theme fonts load offline in previews and fullscreen and are 
 
 async function exportNotePdf(page: import("@playwright/test").Page) {
   await page.getByLabel("Download note").click();
-  await page.getByRole("button", { name: /^PDF( \(portrait\)| \(landscape\))?$/ }).click();
+  const pdf = page.getByRole("button", { name: "PDF", exact: true });
+  const opensSubmenu = await pdf.getAttribute("aria-expanded") !== null;
+  await pdf.click();
+  if (opensSubmenu) await page.getByRole("group", { name: "PDF orientation" }).getByRole("button", { name: /Suggested$/ }).click();
 }
 
 test("finds matches in the current note in Visual and Markdown modes", async ({ page }) => {
