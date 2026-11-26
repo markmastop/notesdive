@@ -221,6 +221,7 @@ test.beforeEach(async ({ page }) => {
             if (research.fail) throw "The free model's request limit was reached.";
             return { content: research.content, model: "test/research:free", truncated: research.truncated };
           }
+          if (command === "save_office_export") { (window as any).__test.exportedOffice = args; return `/test/${args.filename}`; }
           if (command === "save_pdf") { (window as any).__test.exportedPdf = args; return `/test/${args.filename}`; }
           if (command === "update_platform") return "darwin-aarch64";
           if (command === "open_web_link") { (window as any).__test.openedWebLink = args.url; return; }
@@ -2155,15 +2156,15 @@ test("PDF export generates selectable Markdown text with document name", async (
   await page.goto("/");
   await page.getByRole("button", { name: "All files", exact: true }).click();
   await page.getByRole("button", { name: "Welcome", exact: true }).click();
-  await expect(page.locator(".notes-reader-header").getByRole("button", { name: "Export PDF", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Download note")).toBeVisible();
   await expect(page.locator(".topbar").getByRole("button", { name: "Export PDF", exact: true })).toBeHidden();
-  await page.getByRole("button", { name: "Export PDF", exact: true }).click();
+  await exportNotePdf(page);
   const orientation = page.getByRole("dialog", { name: "PDF page orientation" });
   await expect(orientation.getByLabel("A4 orientation")).toHaveValue("portrait");
   await page.keyboard.press("Escape");
   await expect(orientation).toBeHidden();
   expect(await page.evaluate(() => Boolean((window as any).__test.exportedPdf))).toBe(false);
-  await page.getByRole("button", { name: "Export PDF", exact: true }).click();
+  await exportNotePdf(page);
   await orientation.getByLabel("A4 orientation").selectOption("landscape");
   await orientation.getByRole("button", { name: "Continue" }).click();
   const pdf = await exportedPdf(page);
@@ -2254,7 +2255,7 @@ The complete themed deck.
   await page.getByRole("button", { name: "Deck", exact: true }).click();
   await expect(page.getByRole("heading", { name: "First slide", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "First slide", exact: true })).toHaveCSS("color", "rgb(255, 255, 255)");
-  await page.locator(".notes-reader-header").getByRole("button", { name: "Export PDF", exact: true }).click();
+  await exportNotePdf(page);
   const pdf = await exportedPdf(page);
   expect(pdf.filename).toMatch(/^Deck_\d{8}\.pdf$/);
   expect(pdf.pages).toHaveLength(4);
@@ -2275,8 +2276,15 @@ The complete themed deck.
   // Export from source mode uses the same deck, including the theme and all slides.
   await page.getByRole("button", { name: "Edit Markdown", exact: true }).click();
   await page.evaluate(() => { (window as any).__test.exportedPdf = null; });
-  await page.locator(".notes-reader-header").getByRole("button", { name: "Export PDF", exact: true }).click();
+  await exportNotePdf(page);
   expect((await exportedPdf(page)).pages).toHaveLength(4);
+  await page.getByLabel("Download note").click();
+  await page.getByRole("button", { name: "PPTX", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__test.exportedOffice?.extension)).toBe("pptx");
+  const officeData = await page.evaluate(() => (window as any).__test.exportedOffice.data);
+  const presentation = await JSZip.loadAsync(officeData, { base64: true });
+  expect(presentation.file(/^ppt\/slides\/slide\d+\.xml$/)).toHaveLength(4);
+  expect(presentation.file(/^ppt\/media\/.+\.png$/)).toHaveLength(4);
 });
 
 test("document PDF refuses an unavailable Marp theme instead of dropping its design", async ({ page }) => {
@@ -2284,7 +2292,7 @@ test("document PDF refuses an unavailable Marp theme instead of dropping its des
   await page.evaluate(() => (window as any).__test.external("Missing theme.md", "---\nmarp: true\ntheme: missing\n---\n# My design"));
   await page.getByRole("button", { name: "All files", exact: true }).click();
   await page.getByRole("button", { name: "Missing theme", exact: true }).click();
-  await page.locator(".notes-reader-header").getByRole("button", { name: "Export PDF", exact: true }).click();
+  await exportNotePdf(page);
   await expect(page.getByRole("alert")).toContainText('Theme "missing" not found');
   expect(await page.evaluate(() => Boolean((window as any).__test.exportedPdf))).toBe(false);
 });
@@ -3951,8 +3959,8 @@ test("project workspace tabs browse trees and edit documents inline", async ({ p
   await reader.locator(".ProseMirror").fill("Edited inside the project.");
   await reader.getByRole("button", { name: "Save note", exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__test.files["Ideas/Deep/Project draft.md"])).toContain("Edited inside the project.");
-  await expect(reader.locator(".notes-reader-header").getByRole("button", { name: "Export PDF", exact: true })).toBeVisible();
-  await reader.getByRole("button", { name: "Export PDF", exact: true }).click();
+  await expect(reader.getByLabel("Download note")).toBeVisible();
+  await exportNotePdf(page);
   await page.getByRole("dialog", { name: "PDF page orientation" }).getByRole("button", { name: "Continue" }).click();
   const documentPdf = await exportedPdf(page);
   expect(documentPdf.filename).toMatch(/^Project_draft_\d{8}\.pdf$/);
@@ -5084,7 +5092,7 @@ test("Marp embedded theme fonts load offline in previews and fullscreen and are 
     });
     (window as any).__restoreMarpFontTest = () => { document.createElement = original; };
   });
-  await page.getByRole("button", { name: "Export PDF", exact: true }).click();
+  await exportNotePdf(page);
   const pdf = await exportedPdf(page);
   expect(pdf.pages).toHaveLength(1);
   expect(await page.evaluate(() => ((window as any).__marpPdfFonts as FontFace[]).filter((font) => font.status === "loaded").map((font) => font.family))).toContain("EmbeddedDemo");
@@ -5093,4 +5101,60 @@ test("Marp embedded theme fonts load offline in previews and fullscreen and are 
   await viewer.getByRole("button", { name: "Reload presentation theme" }).click();
   await expect.poll(() => page.evaluate(async () => (await document.fonts.load('32px EmbeddedDemo')).length)).toBe(0);
   expect(requests).toEqual([]);
+});
+
+async function exportNotePdf(page: import("@playwright/test").Page) {
+  await page.getByLabel("Download note").click();
+  await page.getByRole("button", { name: "PDF", exact: true }).click();
+}
+
+test("finds matches in the current note in Visual and Markdown modes", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    (window as any).__test.external("Find me.md", "# Finding\n\nA blue **moon**. Another BLUE moon.\n");
+  });
+  await page.getByRole("button", { name: "All files", exact: true }).click();
+  await page.getByRole("button", { name: "Find me", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Visual editor" })).toBeVisible();
+  await page.keyboard.press("Meta+f");
+  const find = page.getByRole("searchbox", { name: "Find in note" });
+  await expect(find).toBeFocused();
+  await find.fill("blue moon");
+  await expect(page.getByText("1 / 2", { exact: true })).toBeVisible();
+  await find.press("Enter");
+  await expect(page.getByText("2 / 2", { exact: true })).toBeVisible();
+  await find.press("Shift+Enter");
+  await expect(page.getByText("1 / 2", { exact: true })).toBeVisible();
+  await find.press("Escape");
+  await expect(find).toHaveCount(0);
+  await page.getByRole("button", { name: "Markdown", exact: true }).click();
+  await page.keyboard.press("Control+f");
+  await expect(page.locator(".cm-search input[name=search]")).toBeFocused();
+  await page.locator(".cm-search input[name=search]").pressSequentially("moon");
+  await expect(page.locator(".cm-searchMatch")).toHaveCount(2);
+});
+
+test("downloads a note as a real Word document and editable PowerPoint", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    (window as any).__test.external("Office export.md", "# Office & Markdown\n\n**Editable report text**\n\n| Name | Value |\n| --- | --- |\n| Launch | Ready |\n\n## Second section\n\nText for the second slide.");
+  });
+  await page.getByRole("button", { name: "All files", exact: true }).click();
+  await page.getByRole("button", { name: "Office export", exact: true }).click();
+  async function download(format: string) {
+    await page.getByLabel("Download note").click();
+    await page.getByRole("button", { name: format.toUpperCase(), exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).__test.exportedOffice?.extension)).toBe(format);
+    const result = await page.evaluate(() => (window as any).__test.exportedOffice);
+    expect(result.filename).toMatch(new RegExp(`^Office_export_\\d{8}\\.${format}$`));
+    return JSZip.loadAsync(result.data, { base64: true });
+  }
+  const word = await download("docx");
+  const xml = await word.file("word/document.xml")!.async("string");
+  expect(xml).toContain("Office &amp; Markdown");
+  expect(xml).toContain("<w:b/>");
+  expect(xml).toContain("<w:tbl>");
+  const deck = await download("pptx");
+  expect(await deck.file("ppt/slides/slide1.xml")!.async("string")).toContain("Editable report text");
+  expect(await deck.file("ppt/slides/slide2.xml")!.async("string")).toContain("Text for the second slide.");
 });

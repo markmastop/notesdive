@@ -3029,3 +3029,35 @@ button svg {
 .research-settings-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
 .research-online-tools { max-height: 230px; overflow: auto; }
 .research-online-tools > summary { margin: 0 0 7px; font-size: 11px; }
+
+.note-find {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 5px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.note-find input { width: min(230px, 45%); }
+::highlight(note-find) { background: #f9e39a; color: #24201a; }
+::highlight(note-find-active) { background: #eea953; color: #24201a; }
+
+.note-download { position: relative; }
+.note-download summary { cursor: pointer; list-style: none; }
+.note-download summary::-webkit-details-marker { display: none; }
+.note-download summary[aria-disabled="true"] { opacity: .6; cursor: default; }
+.note-download-options {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 10;
+  display: grid;
+  min-width: 110px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  box-shadow: 0 4px 14px #0002;
+}
+.note-download-options button { justify-content: flex-start; }

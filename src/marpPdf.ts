@@ -6,7 +6,7 @@ import { localImageData } from "./localImages";
 import { savePdfDefinition } from "./pdfExport";
 
 /** Render every slide at its own size in an isolated, offline document. */
-export async function exportMarpPdf(options: {
+export async function captureMarpSlides(options: {
   text: string; folder: string; notePath: string; library: string | null; signal?: AbortSignal;
 }) {
   const images = new Map<string, Promise<string>>();
@@ -47,7 +47,7 @@ export async function exportMarpPdf(options: {
   frame.style.cssText = `position:fixed;left:-100000px;top:0;width:${deck.width}px;height:${deck.height}px;border:0;pointer-events:none`;
   // No document code or external resources are allowed into the export frame.
   frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; font-src data:; style-src \'unsafe-inline\'"></head><body></body></html>';
-  const content: Content[] = [];
+  const slides: { image: string; notes: string[] }[] = [];
   let total = 0;
   const read = async (source: string) => {
     const data = await localImageData(options.folder, options.notePath, source);
@@ -96,9 +96,18 @@ export async function exportMarpPdf(options: {
       canvas.width = canvas.height = 0;
       total += image.length;
       if (total > 100 * 1024 * 1024) throw new Error("This presentation is too large to export at once. Split it into smaller decks.");
-      content.push({ image, width: deck.width * 0.75, height: deck.height * 0.75, ...(index ? { pageBreak: "before" as const } : {}) });
+      slides.push({ image, notes: slide.notes });
     }
   } finally { frame.remove(); }
+  return { slides, width: deck.width, height: deck.height };
+}
+
+export async function exportMarpPdf(options: Parameters<typeof captureMarpSlides>[0]) {
+  const deck = await captureMarpSlides(options);
+  const content: Content[] = deck.slides.map(({ image }, index) => ({
+    image, width: deck.width * 0.75, height: deck.height * 0.75,
+    ...(index ? { pageBreak: "before" as const } : {}),
+  }));
   const name = options.notePath.split("/").pop()!;
   const generatedAt = new Date();
   // Full-bleed pages preserve the deck's aspect ratio, headers and pagination.

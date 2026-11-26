@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { NavigationMemory } from "./NavigationMemory";
+import { NoteFind } from "./NoteFind";
 import { DocumentActionContext, type DocumentAction } from "./DocumentActions";
 import { useProjectTabs } from "./useProjectTabs";
 import {
@@ -817,8 +818,8 @@ export default function App() {
     loading: projectScope.loading, cloudLoading: remarkableScope.loading || remarkableScope.tasksLoading, error: projectScope.error,
   };
 
-  const exportDocument = async (orientation?: PdfOrientation) => {
-    if (exporting) return;
+  const exportDocument = async (orientation?: PdfOrientation, format: "pdf" | "docx" | "pptx" = "pdf") => {
+    if (documentExport.current && !documentExport.current.signal.aborted) return;
     const controller = new AbortController();
     documentExport.current = controller;
     setExporting(true);
@@ -827,7 +828,11 @@ export default function App() {
         const { exportAssetPdf } = await import("./assetPdf");
         await exportAssetPdf(asset, controller.signal);
       } else if (state.note && state.folder) {
-        if (marp) {
+        if (format !== "pdf") {
+          const { exportOfficeNote } = await import("./officeExport");
+          await exportOfficeNote({ format, marp, text: state.text, folder: state.folder.path,
+            notePath: state.note.path, library: projects.library ?? null, signal: controller.signal });
+        } else if (marp) {
           const { exportMarpPdf } = await import("./marpPdf");
           await exportMarpPdf({ text: state.text, folder: state.folder.path, notePath: state.note.path, library: projects.library ?? null, signal: controller.signal });
         } else await exportPdf({ title: basename(state.note.path), documentName: state.note.path.split("/").pop(),
@@ -854,11 +859,75 @@ export default function App() {
     }}>{exporting ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />}<span>{exporting ? "Preparing…" : "PDF"}</span></button>;
   const documentVisible = (tab === "notes" || tab === "projects") && viewDocument && (!!remarkableSelection || !!assetSelection || !!state.note);
 
+  const readerRef = useRef<HTMLElement>(null);
+  const [visualFind, setVisualFind] = useState(0);
+  const [sourceFind, setSourceFind] = useState(0);
+  const canFindNote = documentVisible && !!state.note && !assetSelection && !remarkableSelection;
+  const visualNote = !marp && editorMode === "visual";
+  useEffect(() => {
+    setVisualFind(0);
+    setSourceFind(0);
+  }, [state.folder?.path, state.note?.path, canFindNote]);
+  useEffect(() => {
+    if (!canFindNote || state.busy || libraryEditing) return;
+    const find = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey
+        || event.key.toLowerCase() !== "f" || document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (visualNote) setVisualFind((request) => request + 1);
+      else {
+        if (marp) setMarpEditing(true);
+        setSourceFind((request) => request + 1);
+      }
+    };
+    window.addEventListener("keydown", find, true);
+    return () => window.removeEventListener("keydown", find, true);
+  }, [canFindNote, state.busy, libraryEditing, visualNote, marp]);
+  const downloadRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const dismiss = (event: Event) => {
+      const menu = downloadRef.current;
+      if (menu?.open && !menu.contains(event.target as Node)) menu.open = false;
+    };
+    window.addEventListener("pointerdown", dismiss);
+    window.addEventListener("focusin", dismiss);
+    return () => {
+      window.removeEventListener("pointerdown", dismiss);
+      window.removeEventListener("focusin", dismiss);
+    };
+  }, []);
+  const noteDownload = <details key={state.note?.path} ref={downloadRef} className="note-download" onKeyDown={(event) => {
+    if (event.key === "Escape" && event.currentTarget.open) {
+      event.stopPropagation();
+      event.currentTarget.open = false;
+      event.currentTarget.querySelector("summary")?.focus();
+    }
+  }}>
+    <summary className="quiet-button document-pdf-button" aria-label="Download note"
+      aria-disabled={exporting || state.busy}
+      onClick={(event) => { if (exporting || state.busy) event.preventDefault(); }}>
+      {exporting ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />}
+      {exporting ? "Preparing…" : "Download"}
+    </summary>
+    <div className="note-download-options">
+      {(["pdf", "docx", "pptx"] as const).map((format) => <button key={format} className="quiet-button"
+        disabled={exporting || state.busy} onClick={(event) => {
+          const menu = event.currentTarget.closest("details");
+          if (menu) { menu.open = false; menu.querySelector("summary")?.focus(); }
+          if (format === "pdf" && !marp) {
+            setPdfOrientation(suggestedMarkdownPdfOrientation(state.text));
+            pdfOrientationDialog.current?.showModal();
+          } else void exportDocument(undefined, format);
+        }}>{format.toUpperCase()}</button>)}
+    </div>
+  </details>;
+
   const researchNote = documentVisible && !remarkableSelection && !assetSelection && !marp && state.note && state.folder
     ? { name: state.note.path, id: JSON.stringify([state.folder.path, state.note.path]), text: state.text } : null;
 
   const documentReader = (
-              <section className="notes-reader" aria-label="Document viewer">
+              <section ref={readerRef} className="notes-reader" aria-label="Document viewer">
                 {viewDocument && remarkableSelection && <>
                   <div className="notes-reader-header">
                     <span className="notes-reader-path">{selectedCloudPath ?? remarkableSelection.path}</span><span className="remarkable-readonly">reMarkable · Read only</span>
@@ -895,8 +964,8 @@ export default function App() {
                         {viewDocument && state.note && (
                           <>
                             {marp ? <div className="editor-mode" role="group" aria-label="Presentation mode">
-                              <button aria-pressed={!marpEditing && !marpSlideEditing} onClick={() => { setMarpEditing(false); setMarpSlideEditing(false); }}>Slides</button>
-                              <button aria-pressed={marpSlideEditing && !marpEditing} onClick={() => { setMarpEditing(false); setMarpSlideEditing(true); }}>Edit slide</button>
+                              <button aria-pressed={!marpEditing && !marpSlideEditing} onClick={() => { setSourceFind(0); setMarpEditing(false); setMarpSlideEditing(false); }}>Slides</button>
+                              <button aria-pressed={marpSlideEditing && !marpEditing} onClick={() => { setSourceFind(0); setMarpEditing(false); setMarpSlideEditing(true); }}>Edit slide</button>
                               <button aria-pressed={marpEditing} onClick={() => setMarpEditing(true)}>Edit Markdown</button>
                             </div> : <div
                               className="editor-mode"
@@ -906,14 +975,14 @@ export default function App() {
                               <button
                                 aria-pressed={editorMode === "visual"}
                                 disabled={state.busy}
-                                onClick={() => setEditorMode("visual")}
+                                onClick={() => { setSourceFind(0); setEditorMode("visual"); }}
                               >
                                 Visual
                               </button>
                               <button
                                 aria-pressed={editorMode === "source"}
                                 disabled={state.busy}
-                                onClick={() => setEditorMode("source")}
+                                onClick={() => { setVisualFind(0); setEditorMode("source"); }}
                               >
                                 Markdown
                               </button>
@@ -939,7 +1008,7 @@ export default function App() {
                                     : "Saved"}
                               </span>
                             </button>
-                            {documentPdfButton}
+                            {noteDownload}
                             {!marp && <><span className="toolbar-divider" />
                             <button
                               className={`icon-button preview-toggle ${showPreview ? "active" : ""}`}
@@ -987,6 +1056,8 @@ export default function App() {
                         </button>
                       </div>
                     </div>
+                    {visualNote && visualFind > 0 && <NoteFind reader={readerRef} focusRequest={visualFind}
+                      onClose={() => { setVisualFind(0); readerRef.current?.querySelector<HTMLElement>(".ProseMirror")?.focus(); }} />}
                     {marp && !marpEditing ? <Suspense fallback={<p className="asset-message" role="status">Loading presentation…</p>}><MarpViewer index={marpIndex} onNavigate={setMarpIndex} editing={marpSlideEditing} onEdit={() => setMarpSlideEditing(true)} disabled={state.busy} onChange={(text) => session.edit(text)} text={state.text} folder={state.folder!.path} notePath={state.note.path} library={projects.library ?? null} /></Suspense> : <div
                       className={`document-panels ${showPreview ? "with-preview" : ""}`}
                     >
@@ -1004,6 +1075,7 @@ export default function App() {
                         ) : (
                           <Editor
                             key={`${state.folder?.path}/${state.note.path}/source`}
+                            findRequest={sourceFind}
                             folder={state.folder!.path}
                             notePath={state.note.path}
                             text={state.text}

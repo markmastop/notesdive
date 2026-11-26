@@ -19,7 +19,7 @@ import {
   syntaxHighlighting,
   defaultHighlightStyle,
 } from "@codemirror/language";
-import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
+import { searchKeymap, highlightSelectionMatches, openSearchPanel } from "@codemirror/search";
 
 import { clipboardImage, saveClipboardImage } from "./clipboardImages";
 
@@ -29,12 +29,14 @@ export function Editor({
   notePath,
   disabled,
   onChange,
+  findRequest,
 }: {
   text: string;
   folder: string;
   notePath: string;
   disabled: boolean;
   onChange: (text: string) => void;
+  findRequest?: number;
 }) {
   const [pasteError, setPasteError] = useState("");
   const latest = useRef({ disabled, folder, notePath });
@@ -129,6 +131,9 @@ export function Editor({
     // Document identity is handled by the parent's key; text updates preserve selection.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    if (findRequest && view.current) openSearchPanel(view.current);
+  }, [findRequest]);
   const external = useRef(false);
   useEffect(() => {
     const instance = view.current;
