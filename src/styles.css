@@ -3460,3 +3460,9 @@ button svg {
   .focus-shell .project-list { position: static; max-height: none; }
 }
 .focus-shell .project-pinned-heading { margin-top: 18px; font-size: 11.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--focus-muted); display: flex; align-items: center; gap: 6px; }
+
+/* Document header: neutral, no project tint; all header buttons share one height. */
+.focus-shell .notes-reader { background: var(--focus-panel); }
+.focus-shell .notes-reader-header, .focus-shell .project-workspace .notes-reader-header { background: var(--focus-panel); border-bottom-color: var(--focus-line-soft); }
+.focus-shell .project-workspace .project-purpose { background: transparent; }
+.focus-shell .notes-reader-header > .topbar-actions > .quiet-button { height: 30px; padding: 0 10px; font-size: 12.5px; border-color: var(--focus-line); border-radius: 7px; background: var(--focus-panel); }
