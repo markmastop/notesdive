@@ -204,6 +204,16 @@ test.beforeEach(async ({ page }) => {
               return { mime: "application/x-remarkable", data: remarkable.pageData[Number(args.page)] };
             }
           }
+          if (command === "web_search_connected") return !!localStorage.getItem("test-tavily-key");
+          if (command === "web_search_save_key") { if (!String(args.apiKey).startsWith("tvly-")) throw "Enter a valid Tavily API key (it usually starts with tvly-)."; localStorage.setItem("test-tavily-key", "saved"); return; }
+          if (command === "web_search_remove_key") { localStorage.removeItem("test-tavily-key"); return; }
+          if (command === "web_search") {
+            (window as any).__test.webQueries = [...((window as any).__test.webQueries ?? []), args.query];
+            return { answer: `About ${args.query}.`, results: [
+              { title: "First source", url: "https://example.com/first", excerpt: "The first excerpt." },
+              { title: "Second source", url: "https://example.org/second", excerpt: "The second excerpt." },
+            ] };
+          }
           if (command === "google_search_connected") return false;
           if (command === "google_search_save_key") return;
           if (command === "google_search") {
@@ -4636,6 +4646,46 @@ test("workspace panels align in height and all screens fit desktop and compact w
   }
 });
 
+
+test("the Web tab saves a Tavily key, searches and adds results to notes and project links", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem("test-projects")) return;
+    localStorage.setItem("test-projects", JSON.stringify({ library: null, revision: "legacy", active: "web", projects: [
+      { id: "web", name: "Web project", description: "", color: "teal", pinned: false, archived: false, folders: ["/test/Fieldnotes"], defaultFolder: "/test/Fieldnotes" },
+    ] }));
+  });
+  await page.goto("/"); await page.reload();
+  await page.getByRole("button", { name: "Open Web search" }).click();
+  const web = page.getByRole("region", { name: "Web search" });
+  await expect(web).toContainText("Only the words you search for are sent to Tavily");
+  await web.getByLabel("Tavily API key").fill("not-a-key-0123456789");
+  await web.getByRole("button", { name: "Save key" }).click();
+  await expect(web.getByRole("alert")).toContainText("valid Tavily API key");
+  await web.getByLabel("Tavily API key").fill("tvly-0123456789abcdef");
+  await web.getByRole("button", { name: "Save key" }).click();
+  await web.getByRole("searchbox", { name: "Search the web" }).fill("secure by design");
+  await web.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(web).toContainText("About secure by design.");
+  await expect(web.getByRole("list", { name: "Web results" }).getByRole("listitem")).toHaveCount(2);
+  expect(await page.evaluate(() => (window as any).__test.webQueries)).toEqual(["secure by design"]);
+  await expect(web.getByRole("button", { name: "Add First source to the open note" })).toBeDisabled();
+  await openSelectedProject(page);
+  await goProject(page, "Project files");
+  await page.getByRole("button", { name: "Welcome", exact: true }).click();
+  await expect(page.locator(".ProseMirror")).toContainText("A little room");
+  await web.getByRole("button", { name: "Add First source to the open note" }).click();
+  await expect(web.getByRole("status")).toContainText("Added to");
+  await expect.poll(() => page.evaluate(() => (window as any).__test.files["Welcome.md"])).toContain("- [First source](<https://example.com/first>)");
+  await web.getByRole("button", { name: "Save Second source to project links" }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__test.files["LINKS.md"])).toContain("https://example.org/second");
+  await web.getByRole("button", { name: "Ask Qwen about these results" }).click();
+  await expect(page.getByRole("tab", { name: "Research" })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("dialog", { name: "Search, ask or do" }).getByRole("combobox").fill("> web zero trust");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("tab", { name: /^Web/ })).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => page.evaluate(() => (window as any).__test.webQueries)).toEqual(["secure by design", "zero trust"]);
+});
 
 test("research web search sends only the query and saves a selected result", async ({ page }) => {
   await page.goto("/");

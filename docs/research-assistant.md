@@ -40,6 +40,8 @@ The model selector loads the current OpenRouter catalogue and only offers `:free
 
 ## Search the web
 
+The **Web** tab in the AI panel (and ⌘K **Search the web**, or `> web`) searches through [Tavily](https://tavily.com/) with your own API key. Save the key once in the Web tab; it is stored in the system keychain and can be removed there. Only the search words are sent to Tavily, never note content. Results show a short answer and up to eight sources; open a source in your browser, add it to the open note as a Markdown link, save it to the project's `LINKS.md`, or send the results to Research to summarise. Web search is a separate opt-in from the AI provider choice, so it also works in local mode; each search uses your Tavily credits.
+
 Expand **Web search** and enter search terms or reuse the research question. **Google ↗** and **DuckDuckGo ↗** open the search in your browser without an API key. To show Google results in NotesDive, save your own [Serper](https://serper.dev/) key under **Serper settings**, then choose **Search Google here**. The key is stored separately in the system keychain. Only the search terms go to Serper, and each successful search uses your Serper credits.
 
 Each result shows the source link and search snippet. **Copy result** copies these as Markdown; **Add to note** appends them to the current editable note. Open the link to read the original page. Searches do not feed results into OpenRouter automatically.

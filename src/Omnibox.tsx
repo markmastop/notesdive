@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CheckSquare, FilePlus2, FileText, ListPlus, Mic, Search, Sparkles } from "lucide-react";
+import { CheckSquare, FilePlus2, FileText, Globe, ListPlus, Mic, Search, Sparkles } from "lucide-react";
 import type { Project, ProjectEntry, ProjectTodo } from "./projects";
 
 type Result =
   | { kind: "file"; key: string; title: string; detail: string; entry: ProjectEntry }
   | { kind: "task"; key: string; title: string; detail: string; task: ProjectTodo }
-  | { kind: "action"; key: string; title: string; detail: string; icon: "qwen" | "whisper" | "task" | "note"; run: () => void };
+  | { kind: "action"; key: string; title: string; detail: string; icon: "qwen" | "whisper" | "task" | "note" | "web"; run: () => void };
 
 const display = (path: string) => path.split("/").pop()!.replace(/\.(md|markdown)$/i, "");
 const when = (modified: number) => {
@@ -17,7 +17,7 @@ const when = (modified: number) => {
     : date.toLocaleDateString([], { day: "numeric", month: "short" });
 };
 
-export function Omnibox({ open, close, project, projects, searchFiles, projectTasks, allTasks, openFile, openTask, askQwen, transcribe, addTask, newNote }: {
+export function Omnibox({ open, close, project, projects, searchFiles, projectTasks, allTasks, openFile, openTask, askQwen, searchWeb, transcribe, addTask, newNote }: {
   open: boolean;
   close: () => void;
   project: Project | undefined;
@@ -28,6 +28,7 @@ export function Omnibox({ open, close, project, projects, searchFiles, projectTa
   openFile: (entry: ProjectEntry) => void;
   openTask: (task: ProjectTodo) => void;
   askQwen: (question: string) => void;
+  searchWeb: (query: string) => void;
   transcribe: () => void;
   addTask: ((text: string) => Promise<unknown>) | null;
   newNote: (() => void) | null;
@@ -85,6 +86,8 @@ export function Omnibox({ open, close, project, projects, searchFiles, projectTa
     }
     const subject = text || "";
     if (!command) out.push({ kind: "action", key: "a:qwen", icon: "qwen", title: subject ? `Ask Qwen: “${subject}”` : "Ask Qwen…", detail: "Tab", run: () => askQwen(subject) });
+    const webQuery = command ? text.replace(/^web\s*/i, "") : subject;
+    if (!command || /^w(e(b)?)?(\s|$)/i.test(text)) out.push({ kind: "action", key: "a:web", icon: "web", title: webQuery ? `Search the web: “${webQuery}”` : "Search the web…", detail: "> web", run: () => searchWeb(webQuery) });
     const wantsTranscribe = !command || "transcribe".startsWith(text.toLowerCase().split(" ")[0] ?? "");
     if (wantsTranscribe) out.push({ kind: "action", key: "a:whisper", icon: "whisper", title: "Record or transcribe audio", detail: "> transcribe", run: transcribe });
     if (addTask) {
@@ -98,7 +101,7 @@ export function Omnibox({ open, close, project, projects, searchFiles, projectTa
     }
     if (newNote && (!command || /^n(o(t(e)?)?)?$/i.test(text))) out.push({ kind: "action", key: "a:note", icon: "note", title: "New note", detail: "⌘N", run: newNote });
     return out;
-  }, [files, text, command, everywhere, project, projectTasks, allTasks, addTask, newNote]);
+  }, [files, text, command, everywhere, project, projectTasks, allTasks, addTask, newNote, searchWeb]);
 
   useEffect(() => { setActive(0); }, [text, command, everywhere]);
   useEffect(() => { list.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" }); }, [active]);
@@ -121,7 +124,7 @@ export function Omnibox({ open, close, project, projects, searchFiles, projectTa
           onClick={() => { setEverywhere((value) => !value); input.current?.focus(); }}>{everywhere ? "Everywhere" : `@${project.name}`}</button>}
         <input ref={input} role="combobox" aria-expanded="true" aria-controls="omnibox-results" aria-autocomplete="list"
           aria-activedescendant={results[active] ? `omnibox-${active}` : undefined}
-          placeholder={command ? "Command: transcribe, task, note" : "Search files and tasks, or ask Qwen…"} value={query}
+          placeholder={command ? "Command: transcribe, task, note, web" : "Search files and tasks, or ask Qwen…"} value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
@@ -142,7 +145,7 @@ export function Omnibox({ open, close, project, projects, searchFiles, projectTa
               index += 1;
               const current = index;
               const Icon = result.kind === "file" ? FileText : result.kind === "task" ? CheckSquare
-                : result.icon === "qwen" ? Sparkles : result.icon === "whisper" ? Mic : result.icon === "task" ? ListPlus : FilePlus2;
+                : result.icon === "qwen" ? Sparkles : result.icon === "web" ? Globe : result.icon === "whisper" ? Mic : result.icon === "task" ? ListPlus : FilePlus2;
               return <div key={result.key} id={`omnibox-${current}`} data-index={current} role="option" aria-selected={current === active}
                 className="omnibox-option" onMouseEnter={() => setActive(current)} onMouseDown={(event) => event.preventDefault()} onClick={() => run(result)}>
                 <Icon size={15} aria-hidden="true" className={`omnibox-icon ${result.kind === "action" ? result.icon : result.kind}`} />

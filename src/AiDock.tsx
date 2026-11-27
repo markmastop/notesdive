@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronsRight, Mic, Sparkles } from "lucide-react";
+import { ChevronsRight, Globe, Mic, Sparkles } from "lucide-react";
 import { engineValue, gib, useSystemMemory } from "./NavigationMemory";
 
-export type DockTab = "research" | "whisper";
+export type DockTab = "research" | "whisper" | "web";
 
-export function AiDock({ open, tab, setOpen, setTab, research, whisper, whisperStatus }: {
+export function AiDock({ open, tab, setOpen, setTab, research, whisper, web, whisperStatus }: {
   open: boolean;
   tab: DockTab;
   setOpen: (open: boolean) => void;
   setTab: (tab: DockTab) => void;
   research: ReactNode;
   whisper: ReactNode;
+  web: ReactNode;
   whisperStatus: { active: boolean; recording: boolean; percent: number | null; done: boolean };
 }) {
   const memory = useSystemMemory();
@@ -31,6 +32,7 @@ export function AiDock({ open, tab, setOpen, setTab, research, whisper, whisperS
         aria-label={`Open Whisper${whisperLabel ? `, ${whisperLabel}` : ""}`} title="Whisper transcription" onClick={() => show("whisper")}>
         <Mic size={17} />{whisperLabel && <span>{whisperLabel}</span>}
       </button>
+      <button className="ai-strip-button" aria-label="Open Web search" title="Search the web" onClick={() => show("web")}><Globe size={17} /></button>
       <span className="ai-strip-spacer" />
       {percent !== null && <button className="ai-strip-memory" title="Mac memory in use. Open for details." aria-label={`Memory in use: ${percent}%`} onClick={() => { setMemoryDetails(true); show(tab); }}>{percent}%</button>}
     </div>}
@@ -41,6 +43,7 @@ export function AiDock({ open, tab, setOpen, setTab, research, whisper, whisperS
       <header className="ai-panel-tabs" role="tablist" aria-label="Local AI">
         <button role="tab" aria-selected={tab === "research"} onClick={() => setTab("research")}><Sparkles size={14} aria-hidden="true" />Research</button>
         <button role="tab" aria-selected={tab === "whisper"} onClick={() => setTab("whisper")}><Mic size={14} aria-hidden="true" />Whisper{whisperLabel && <span className="ai-tab-badge">{whisperLabel}</span>}</button>
+        <button role="tab" aria-selected={tab === "web"} onClick={() => setTab("web")}><Globe size={14} aria-hidden="true" />Web</button>
         <span className="ai-strip-spacer" />
         <button className="icon-button" aria-label="Collapse AI panel" title="Collapse" onClick={() => { restoreFocus.current = true; setOpen(false); }}><ChevronsRight size={16} /></button>
       </header>
@@ -59,6 +62,7 @@ export function AiDock({ open, tab, setOpen, setTab, research, whisper, whisperS
       </>}
       <div className="ai-panel-body" hidden={tab !== "research"}>{research}</div>
       <div className="ai-panel-body ai-whisper" hidden={tab !== "whisper"}>{whisper}</div>
+      <div className="ai-panel-body ai-web" hidden={tab !== "web"}>{web}</div>
     </div>
   </aside>;
 }

@@ -51,6 +51,7 @@ import { Editor } from "./Editor";
 import type { TranscriptDestination } from "./transcription";
 import { TranscriptionPanel, type TranscriptionStatus } from "./TranscriptionPanel";
 import { ResearchPanel } from "./ResearchPanel";
+import { WebSearchPanel } from "./WebSearchPanel";
 import { RichEditor } from "./RichEditor";
 import { DocumentPreview } from "./DocumentPreview";
 import { exportPdf, suggestedMarkdownPdfOrientation, type PdfOrientation } from "./pdfExport";
@@ -319,7 +320,7 @@ export default function App() {
   const [projectTranscriptFolder, setProjectTranscriptFolder] = useState<TranscriptDestination | null>(null);
   const [transcriptSaveFolder, setTranscriptSaveFolder] = useState<TranscriptDestination | null>(null);
   const [dockOpen, setDockOpenState] = useState(() => { try { return localStorage.getItem("notesdive:ai-dock-open") === "true"; } catch { return false; } });
-  const [dockTab, setDockTab] = useState<DockTab>(() => { try { return localStorage.getItem("notesdive:ai-dock-tab") === "whisper" ? "whisper" : "research"; } catch { return "research"; } });
+  const [dockTab, setDockTab] = useState<DockTab>(() => { try { return (["whisper", "web"] as const).find((tab) => tab === localStorage.getItem("notesdive:ai-dock-tab")) ?? "research"; } catch { return "research"; } });
   const setDockOpen = (value: boolean) => {
     setDockOpenState(value);
     try { localStorage.setItem("notesdive:ai-dock-open", String(value)); } catch { /* Layout preference only. */ }
@@ -327,10 +328,12 @@ export default function App() {
   useEffect(() => { try { localStorage.setItem("notesdive:ai-dock-tab", dockTab); } catch { /* Layout preference only. */ } }, [dockTab]);
   const [researchStarted, setResearchStarted] = useState(dockOpen && dockTab === "research");
   const [whisperStarted, setWhisperStarted] = useState(dockOpen && dockTab === "whisper");
+  const [webStarted, setWebStarted] = useState(dockOpen && dockTab === "web");
+  const [webRequest, setWebRequest] = useState<{ query: string; id: number } | null>(null);
   const researchOpen = dockOpen && dockTab === "research";
   const transcriptionOpen = dockOpen && dockTab === "whisper";
   const showDock = (next: DockTab) => {
-    if (next === "research") setResearchStarted(true); else setWhisperStarted(true);
+    if (next === "research") setResearchStarted(true); else if (next === "web") setWebStarted(true); else setWhisperStarted(true);
     setDockTab(next); setDockOpen(true);
   };
   const setTranscriptionOpen = (value: boolean) => { if (value) showDock("whisper"); else setDockOpen(false); };
@@ -1608,7 +1611,7 @@ export default function App() {
           </section>
         )}
       </main>
-      <AiDock open={dockOpen} tab={dockTab} setOpen={(value) => { if (value) { if (dockTab === "research") setResearchStarted(true); else setWhisperStarted(true); } setDockOpen(value); }} setTab={(next) => next === "whisper" ? openTranscription() : showDock(next)}
+      <AiDock open={dockOpen} tab={dockTab} setOpen={(value) => { if (value) { if (dockTab === "research") setResearchStarted(true); else if (dockTab === "web") setWebStarted(true); else setWhisperStarted(true); } setDockOpen(value); }} setTab={(next) => next === "whisper" ? openTranscription() : showDock(next)}
         whisperStatus={{ active: whisper.working, recording: whisper.recording, percent: whisper.percent, done: whisper.phase === "complete" }}
         research={researchStarted && <ResearchPanel noteId={researchNote?.id ?? null} noteName={researchNote?.name ?? null}
           noteText={researchNote?.text ?? ""} disabled={!researchNote || state.busy || state.conflict || !!state.error}
@@ -1619,6 +1622,18 @@ export default function App() {
             session.edit(`${current.text}${current.text.endsWith("\n\n") ? "" : current.text.endsWith("\n") ? "\n" : "\n\n"}${markdown}`);
             return true;
           }} />}
+        web={webStarted ? <WebSearchPanel request={webRequest}
+          noteName={researchNote && !state.busy && !state.conflict && !state.error ? researchNote.name : null}
+          append={(markdown) => {
+            const current = session.getSnapshot();
+            if (!researchNote || current.busy || current.conflict || current.error
+              || JSON.stringify([current.folder?.path, current.note?.path]) !== researchNote.id) return false;
+            session.edit(`${current.text}${current.text.endsWith("\n\n") ? "" : current.text.endsWith("\n") ? "\n" : "\n\n"}${markdown}`);
+            return true;
+          }}
+          projectName={activeProject?.name ?? null}
+          saveLink={activeProject && defaultDestination ? (title, url) => addProjectItem(defaultDestination, "link", title, url) : null}
+          askQwen={(question) => { setResearchDraft({ text: question, id: Date.now() }); showDock("research"); }} /> : null}
         whisper={whisperStarted || whisper.working || whisper.recording ? <TranscriptionPanel docked onStatus={setWhisper} open={transcriptionOpen} close={() => setTranscriptionOpen(false)}
         openSaved={(folder, path) => { setTranscriptionOpen(false); void openProjectFile(folder, path, undefined, true).catch((error) => session.report(error)); }}
         saveFolder={transcriptSaveFolder} destination={transcriptDestination} clearDestination={() => setTranscriptDestination(null)} onBusy={setTranscriptionBusy} onSaved={() => { refreshFiles(); refreshDiskSpace(); }}
@@ -1636,6 +1651,7 @@ export default function App() {
         openFile={(entry) => void openProjectFile(entry.folder, entry.path).catch((error) => session.report(error))}
         openTask={(task) => void openProjectFile(task.folder, task.path).catch((error) => session.report(error))}
         askQwen={(question) => { setResearchDraft({ text: question, id: Date.now() }); showDock("research"); }}
+        searchWeb={(query) => { setWebRequest({ query, id: Date.now() }); showDock("web"); }}
         transcribe={openTranscription}
         addTask={activeProject && defaultDestination ? (text) => addProjectItem(defaultDestination, "task", text, "") : null}
         newNote={resourceProject.folders.length ? newNote : null} />
