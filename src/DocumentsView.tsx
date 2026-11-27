@@ -229,40 +229,38 @@ export function DocumentsView({
             {query
               ? "Search results"
               : selected?.split("/").pop() ||
-                (recent ? "Recently changed" : "All files")}{" "}
-            <span className="heading-count">{notes.length}</span>
+                (recent ? "Recently changed" : "All files")}
+            <span className="documents-count">{notes.length}</span>
           </h2>
-          <small title={selected || "All folders"}>
-            {selected || "All folders"}
-          </small>
+          {selected && <small title={selected}>{selected}</small>}
         </div>
         <div className="documents-list-actions">
           {syncControl}
           {hasCloud && <label className="document-sort">
-            Source{" "}
-            <select aria-label="File source" value={origin} onChange={(event) => setOrigin(event.target.value as typeof origin)}>
+            <span className="visually-hidden">Source</span>
+            <select aria-label="File source" title="Which files to show" value={origin} onChange={(event) => setOrigin(event.target.value as typeof origin)}>
               <option value="all">All</option>
               <option value="local">Local</option>
               <option value="remarkable">reMarkable</option>
             </select>
           </label>}
           {setOpenMode && <label className="document-sort" title="What a single click on a file does. Double-click always opens the editor.">
-            Open{" "}
+            <span className="visually-hidden">Open</span>
             <select aria-label="Open files in" value={openMode ?? "preview"} onChange={(event) => setOpenMode(event.target.value as "preview" | "edit")}>
               <option value="preview">Preview</option>
               <option value="edit">Editor</option>
             </select>
           </label>}
           <label className="document-sort">
-            Sort{" "}
-            <select
+            <span className="visually-hidden">Sort</span>
+            <select title="Sort files"
               aria-label="Sort files"
               value={recent ? "recent" : sort}
               disabled={recent}
               onChange={(event) => setSort(event.target.value as typeof sort)}
             >
-              <option value="recent">Recent</option>
-              <option value="name">Name</option>
+              <option value="recent">Newest</option>
+              <option value="name">A–Z</option>
             </select>
           </label>
         </div>
@@ -270,7 +268,7 @@ export function DocumentsView({
       <div className="documents-status" role="status">
         {loading
           ? "Checking your files…"
-          : `${notes.length} ${query ? "matching " : ""}supported files${!query && notes.length !== entries.length ? ` · ${entries.length} in total` : ""}`}
+          : query ? `${notes.length} matching supported files` : ""}
       </div>
       {nested && notes.length > 0 && <p className="documents-nested-note">No files directly in this folder · showing {notes.length} from its subfolders</p>}
       {error && (
@@ -301,20 +299,13 @@ export function DocumentsView({
             <span className="document-card-body">
               <strong>{fileKind(note.path) === "markdown" ? note.name.replace(/\.(md|markdown)$/i, "") : note.name}
                 {!!taskCounts?.get(note.path) && <span className="document-task-count">{taskCounts.get(note.path)} {taskCounts.get(note.path) === 1 ? "task" : "tasks"}</span>}</strong>
-              <small>{note.path}</small>
+              <small title={note.path}>
+                <span className="document-card-path">{note.path}</span>
+                {note.modified > 0 && <time dateTime={new Date(note.modified).toISOString()} title={new Date(note.modified).toLocaleString()}>
+                  {new Date(note.modified).toLocaleDateString(undefined, { day: "numeric", month: "short", ...(new Date(note.modified).getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) })}
+                </time>}
+              </small>
               {note.snippet && <p>{note.snippet}</p>}
-              {note.modified > 0 && (
-                <time
-                  dateTime={new Date(note.modified).toISOString()}
-                  title={new Date(note.modified).toLocaleString()}
-                >
-                  {new Date(note.modified).toLocaleDateString(undefined, {
-                    day: "numeric",
-                    month: "short",
-                    year: "numeric",
-                  })}
-                </time>
-              )}
             </span>
             <ArrowUpRight size={15} />
           </button>{pins && <button className="icon-button document-pin" aria-label={`${pins.pinned(note.path) ? "Unpin" : "Pin"} ${note.name}`}

@@ -3576,3 +3576,23 @@ button svg {
 .document-pin { flex: 0 0 28px; width: 28px; opacity: .55; }
 .document-pin[aria-pressed="true"] { opacity: 1; color: #6b4a2b; }
 .document-action-row:hover .document-pin { opacity: 1; }
+
+/* Calm file list header: title with count, one row of compact controls. */
+.focus-shell .documents-list-heading { flex-direction: column; align-items: stretch; gap: 6px; flex-wrap: nowrap; }
+.focus-shell .documents-list-heading h2 { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.focus-shell .documents-count { font-size: 12.5px; font-weight: 400; color: #6f655c; font-variant-numeric: tabular-nums; }
+.focus-shell .documents-list-heading > div:first-child small { display: block; margin-top: 2px; font-size: 12px; color: #6f655c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.focus-shell .documents-list-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; justify-content: flex-start; }
+.focus-shell .documents-list-actions .document-sort { display: inline-flex; margin: 0; }
+.focus-shell .documents-list-actions select { width: auto; max-width: none; height: 26px; padding: 0 4px; border: 1px solid var(--focus-line); border-radius: 6px; background-color: var(--focus-panel); color: var(--focus-muted); font: inherit; font-size: 12px; }
+.focus-shell .documents-list-actions .folder-sync-control { flex: none; font-size: 12px; }
+.focus-shell .documents-status:empty { display: none; }
+.focus-shell .document-card { padding-top: 9px; padding-bottom: 9px; }
+.focus-shell .document-card small { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.focus-shell .document-card-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.focus-shell .document-card small time { flex: none; position: static; margin: 0; font-size: 11.5px; color: #8a7f74; }
+.focus-shell .project-file-list .documents-list-heading { flex-direction: row; justify-content: flex-start; }
+.focus-shell .documents-list-actions { flex-wrap: nowrap; }
+.focus-shell .documents-list-actions .document-sort { flex: 0 1 auto; min-width: 0; }
+.focus-shell .documents-list-actions .document-sort select { width: 100%; min-width: 52px; }
+.focus-shell .documents-list-actions:has(.folder-sync-control) { flex-wrap: wrap; }
