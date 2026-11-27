@@ -3,6 +3,7 @@ import { TopBar } from "./TopBar";
 import { Omnibox } from "./Omnibox";
 import { AiDock, type DockTab } from "./AiDock";
 import { DiskSpace, refreshDiskSpace } from "./DiskSpace";
+import { FreeMemory } from "./FreeMemory";
 import { NoteFind } from "./NoteFind";
 import { DocumentActionContext, type DocumentAction } from "./DocumentActions";
 import { useProjectTabs } from "./useProjectTabs";
@@ -1201,7 +1202,7 @@ export default function App() {
         closeProject={(id) => { void closeProjectTab(id); }}
         openSearch={() => setOmniboxOpen(true)}
         newNote={newNote} canNewNote={resourceProject.folders.length > 0}
-        extras={<><UpdateNotice /><DiskSpace /></>} />
+        extras={<><UpdateNotice /><FreeMemory /><DiskSpace /></>} />
       <div className="app-body">
       <main className={`main-panel${activeProject ? ` project-workspace project-${activeProject.color}` : ""}`}>
         {tab !== "remarkable" && !documentVisible && tab !== "notes" && <button className="quiet-button page-export" disabled={exporting || state.busy || assetLoading}
