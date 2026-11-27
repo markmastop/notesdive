@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronsRight, Mic, Sparkles } from "lucide-react";
 import { engineValue, gib, useSystemMemory } from "./NavigationMemory";
 
@@ -18,10 +18,15 @@ export function AiDock({ open, tab, setOpen, setTab, research, whisper, whisperS
   const percent = memory && memory.totalBytes > 0 ? Math.round(100 * memory.usedBytes / memory.totalBytes) : null;
   const whisperLabel = whisperStatus.recording ? "rec" : whisperStatus.active ? whisperStatus.percent !== null ? `${whisperStatus.percent}%` : "…" : whisperStatus.done ? "done" : null;
   const show = (next: DockTab) => { setTab(next); setOpen(true); };
+  const researchButton = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (!open && restoreFocus.current) { restoreFocus.current = false; researchButton.current?.focus(); }
+  }, [open]);
 
   return <aside className={`ai-dock${open ? " open" : ""}`} aria-label="Local AI">
     {!open && <div className="ai-strip">
-      <button className="ai-strip-button" aria-label="Open Research (⌘J)" title="Research · ⌘J" onClick={() => show("research")}><Sparkles size={17} /></button>
+      <button ref={researchButton} className="ai-strip-button" aria-label="Open Research (⌘J)" title="Research · ⌘J" onClick={() => show("research")}><Sparkles size={17} /></button>
       <button className={`ai-strip-button ai-strip-whisper${whisperStatus.active || whisperStatus.recording ? " busy" : ""}`}
         aria-label={`Open Whisper${whisperLabel ? `, ${whisperLabel}` : ""}`} title="Whisper transcription" onClick={() => show("whisper")}>
         <Mic size={17} />{whisperLabel && <span>{whisperLabel}</span>}
@@ -29,12 +34,15 @@ export function AiDock({ open, tab, setOpen, setTab, research, whisper, whisperS
       <span className="ai-strip-spacer" />
       {percent !== null && <button className="ai-strip-memory" title="Mac memory in use. Open for details." aria-label={`Memory in use: ${percent}%`} onClick={() => { setMemoryDetails(true); show(tab); }}>{percent}%</button>}
     </div>}
-    <div className="ai-panel" hidden={!open}>
+    <div className="ai-panel" hidden={!open} onKeyDown={(event) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.stopPropagation(); restoreFocus.current = true; setOpen(false);
+    }}>
       <header className="ai-panel-tabs" role="tablist" aria-label="Local AI">
         <button role="tab" aria-selected={tab === "research"} onClick={() => setTab("research")}>Research</button>
         <button role="tab" aria-selected={tab === "whisper"} onClick={() => setTab("whisper")}>Whisper{whisperLabel && <span className="ai-tab-badge">{whisperLabel}</span>}</button>
         <span className="ai-strip-spacer" />
-        <button className="icon-button" aria-label="Collapse AI panel" title="Collapse" onClick={() => setOpen(false)}><ChevronsRight size={16} /></button>
+        <button className="icon-button" aria-label="Collapse AI panel" title="Collapse" onClick={() => { restoreFocus.current = true; setOpen(false); }}><ChevronsRight size={16} /></button>
       </header>
       {memory && percent !== null && <>
         <button className="ai-memory" aria-expanded={memoryDetails} onClick={() => setMemoryDetails((value) => !value)}

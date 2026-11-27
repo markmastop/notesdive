@@ -3147,14 +3147,14 @@ button svg {
 .topbar-tab.active .topbar-tab-label { max-width: 220px; }
 .topbar-tab-dot { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; color: #fff; background: var(--project-color); }
 .topbar-tab-dot svg { width: 11px; height: 11px; }
-.topbar-tab-close { display: none; width: 22px; height: 22px; margin-right: 4px; padding: 0; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--focus-muted); cursor: pointer; }
-.topbar-tab:hover .topbar-tab-close, .topbar-tab.active .topbar-tab-close, .topbar-tab-close:focus-visible { display: grid; }
+.topbar-tab-close { display: grid; opacity: 0; width: 22px; height: 22px; margin-right: 4px; padding: 0; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--focus-muted); cursor: pointer; }
+.topbar-tab:hover .topbar-tab-close, .topbar-tab.active .topbar-tab-close, .topbar-tab-close:focus-visible { opacity: 1; }
 .topbar-tab-close:hover { background: var(--focus-selected); }
 .topbar-subs { display: flex; align-items: center; gap: 1px; padding-left: 6px; margin-right: 4px; border-left: 1px solid var(--focus-line-soft); }
 .topbar-subs button { height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--focus-muted); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; display: flex; align-items: center; gap: 5px; }
 .topbar-subs button:hover { color: var(--focus-ink); background: #f3eee6; }
 .topbar-subs button[aria-current="page"] { background: var(--focus-selected); color: var(--focus-ink); font-weight: 500; }
-.topbar-subs small { font-size: 11px; color: #6f655c; }
+.topbar-subs .topbar-badge { font-size: 11px; color: #6f655c; font-variant-numeric: tabular-nums; }
 .topbar-add { flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--focus-muted); cursor: pointer; }
 .topbar-add:hover { background: #e8e2d8; }
 .omnibox-trigger { flex: 0 1 380px; min-width: 150px; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 10px; border: 1px solid var(--focus-line); border-radius: 8px; background: var(--focus-panel); color: #6f655c; font: inherit; font-size: 12.5px; cursor: pointer; }
@@ -3255,7 +3255,6 @@ button svg {
 .focus-shell .day-heading h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; color: var(--focus-ink); }
 .focus-shell .day-heading h1::first-letter { text-transform: uppercase; }
 .focus-shell .day-heading p { margin: 4px 0 0; color: var(--focus-muted); font-size: 13px; }
-.focus-shell .workspace-page { padding-top: 24px; }
 
 /* 0.30 Home: day overview and continue column. */
 .home-day { padding: 28px 32px 40px; }
@@ -3308,4 +3307,21 @@ button svg {
 .home-stream-kind { flex: none; font-size: 11px; color: #6f655c; width: 34px; }
 @media (max-width: 760px) {
   .home-file-chip, .home-project { display: none; }
+}
+
+/* Narrow windows: icon-only status labels, and the AI dock overlays the workspace. */
+.app-body { position: relative; }
+.topbar-end { min-width: 0; }
+@media (max-width: 1100px) {
+  .ai-dock.open { position: absolute; top: 0; right: 0; bottom: 0; z-index: 25; box-shadow: -12px 0 40px #2b26221f; }
+}
+@media (max-width: 980px) {
+  .disk-space-button span, .topbar-new { font-size: 0; gap: 0; }
+  .disk-space-button { padding: 0 6px; }
+  .topbar-new { width: 30px; padding: 0; justify-content: center; }
+  .topbar-new svg { width: 15px; height: 15px; }
+  .omnibox-trigger .omnibox-scope { display: none; }
+  .app-topbar { gap: 4px; }
+  .window-controls-space { flex-basis: 74px; }
+  .topbar-drag { flex-basis: 8px; min-width: 8px; }
 }

@@ -356,6 +356,13 @@ export default function App() {
   const cloudTasks = [...new Map([...projectCloud.tasks.filter((task) => allCloudIds.has(task.remarkableId) && !allCloud.readIds.includes(task.remarkableId!)), ...allCloud.tasks].map((task) => [`${task.remarkableId}:${task.page}:${task.offset}`, task])).values()];
   const selectedCloudIds = new Set(projectCloud.entries.map((entry) => entry.remarkableId));
   const selectedTasks = [...selectedLocal.tasks, ...cloudTasks.filter((task) => selectedCloudIds.has(task.remarkableId))].filter((task) => !task.checked).length;
+  const globalTasks = [...allLocal.tasks, ...cloudTasks].filter((task) => !task.checked).length;
+  const globalBadges = {
+    projects: { count: projects.projects.filter((project) => !project.archived).length, partial: false },
+    notes: { count: allLocal.loading || allCloud.loading ? null : allLocal.inventory.length + allCloud.entries.length, partial: !!allLocal.error || !!allLocal.unavailable.length || !!allCloud.warnings.length },
+    todos: { count: allLocal.loading || allCloud.loading ? null : globalTasks, partial: !!allLocal.error || !!allLocal.warnings.length || allCloud.entries.some((entry) => !cloudReadIds.has(entry.remarkableId!)) || !!allCloud.warnings.length },
+    remarkable: { count: allCloud.loading ? null : allCloud.entries.length, partial: !!allCloud.warnings.length },
+  };
   const projectBadges = {
     notes: { count: selectedLocal.loading || projectCloud.loading ? null : selectedLocal.inventory.length + projectCloud.entries.length, partial: !!selectedLocal.error || !!selectedLocal.unavailable.length || !!projectCloud.warnings.length },
     todos: { count: selectedLocal.loading || projectCloud.loading ? null : selectedTasks, partial: !!selectedLocal.error || !!selectedLocal.warnings.length || projectCloud.entries.some((entry) => !cloudReadIds.has(entry.remarkableId!)) || !!projectCloud.warnings.length },
@@ -1196,7 +1203,7 @@ export default function App() {
       {toast && !trashedDocument && <div className="document-toast" role="status">{toast}<button aria-label="Dismiss notification" onClick={() => setToast("")}>×</button></div>}
       <TopBar logo={brandMark} page={tab} context={context} projects={projectTabs.projects} activeId={selected?.id ?? null}
         busy={navigationBusy} scopeLabel={activeProject?.name ?? "Everywhere"}
-        taskCount={projectBadges.todos.count}
+        counts={{ ...globalBadges, projectNotes: projectBadges.notes, projectTodos: projectBadges.todos }}
         navigate={navigate}
         selectProject={(id) => { void selectProject(id); }}
         closeProject={(id) => { void closeProjectTab(id); }}
@@ -1205,7 +1212,7 @@ export default function App() {
         extras={<><UpdateNotice /><FreeMemory /><DiskSpace /></>} />
       <div className="app-body">
       <main className={`main-panel${activeProject ? ` project-workspace project-${activeProject.color}` : ""}`}>
-        {tab !== "remarkable" && !documentVisible && tab !== "notes" && <button className="quiet-button page-export" disabled={exporting || state.busy || assetLoading}
+        {tab !== "remarkable" && !documentVisible && tab !== "notes" && <button className="quiet-button page-export" aria-label="Export PDF" disabled={exporting || state.busy || assetLoading}
             title="Generate and save the current page as PDF"
             onClick={async () => {
               setExporting(true);
@@ -1510,7 +1517,7 @@ export default function App() {
           </section>
         )}
       </main>
-      <AiDock open={dockOpen} tab={dockTab} setOpen={(value) => value ? showDock(dockTab) : setDockOpen(false)} setTab={showDock}
+      <AiDock open={dockOpen} tab={dockTab} setOpen={(value) => { if (value) { if (dockTab === "research") setResearchStarted(true); else setWhisperStarted(true); } setDockOpen(value); }} setTab={(next) => next === "whisper" ? openTranscription() : showDock(next)}
         whisperStatus={{ active: whisper.working, recording: whisper.recording, percent: whisper.percent, done: whisper.phase === "complete" }}
         research={researchStarted && <ResearchPanel noteId={researchNote?.id ?? null} noteName={researchNote?.name ?? null}
           noteText={researchNote?.text ?? ""} disabled={!researchNote || state.busy || state.conflict || !!state.error}
