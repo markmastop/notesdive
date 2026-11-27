@@ -28,7 +28,7 @@ The viewer has Visual/Markdown controls, save status, a preview button, and a fo
 
 ## Libraries
 
-Open **Settings** using the gear at the bottom of the navigation rail. Under **Libraries**, choose **New library**, enter a name, then select its parent folder with the native folder picker. NotesDive creates a new folder there; existing folders are never adopted or overwritten by this action. **Open library** opens an existing library folder containing `library.json`. Keep several libraries, such as Work and Personal, and switch between them with the Library selector. Each remembers its selected project. **View projects** returns to the project overview; library management stays in Settings. The active library name is shown in the Projects breadcrumb. **Remove from list** forgets the location without deleting library files; Open library can add it again.
+Open **Settings** using the gear at the right of the top bar. Under **Libraries**, choose **New library**, enter a name, then select its parent folder with the native folder picker. NotesDive creates a new folder there; existing folders are never adopted or overwritten by this action. **Open library** opens an existing library folder containing `library.json`. Keep several libraries, such as Work and Personal, and switch between them with the Library selector. Each remembers its selected project. **View projects** returns to the project overview; library management stays in Settings. The active library name is shown in the Projects breadcrumb. **Remove from list** forgets the location without deleting library files; Open library can add it again.
 
 Each new project gets a stable folder within its library:
 

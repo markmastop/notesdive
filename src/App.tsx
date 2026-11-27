@@ -1,5 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
-import { NavigationMemory } from "./NavigationMemory";
+import { TopBar } from "./TopBar";
+import { Omnibox } from "./Omnibox";
+import { AiDock, type DockTab } from "./AiDock";
+import { DiskSpace, refreshDiskSpace } from "./DiskSpace";
 import { NoteFind } from "./NoteFind";
 import { DocumentActionContext, type DocumentAction } from "./DocumentActions";
 import { useProjectTabs } from "./useProjectTabs";
@@ -15,15 +18,10 @@ import {
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  Home,
   Mic,
-  Tablet,
-  Settings,
-  FolderKanban,
   Search,
   Maximize2,
   Minimize2,
-  ListTodo,
   PanelLeftClose,
   PanelLeftOpen,
   Check,
@@ -50,9 +48,8 @@ import { DocumentSession } from "./session";
 import { watchFinderFiles } from "./finderFiles";
 import { Editor } from "./Editor";
 import type { TranscriptDestination } from "./transcription";
-import { TranscriptionPanel } from "./TranscriptionPanel";
+import { TranscriptionPanel, type TranscriptionStatus } from "./TranscriptionPanel";
 import { ResearchPanel } from "./ResearchPanel";
-import { ResearchSidebar } from "./ResearchSidebar";
 import { RichEditor } from "./RichEditor";
 import { exportPdf, suggestedMarkdownPdfOrientation, type PdfOrientation } from "./pdfExport";
 import { renderMarkdown } from "./markdown";
@@ -80,7 +77,6 @@ import { RemarkableDocument } from "./RemarkableDocument";
 import { syncFolder as runFolderSync } from "./remarkableFolderSync";
 import { FolderSyncControl } from "./FolderSyncControl";
 import { folderSyncTargets } from "./folderSync";
-import { ProjectIcon } from "./ProjectIcon";
 
 import { RemarkableView } from "./RemarkableView";
 
@@ -139,11 +135,6 @@ export default function App() {
   const [requestedContext, setContext] = useState<ViewContext>("all");
   const selected = selectedProject(projects);
   const projectTabs = useProjectTabs(projects, projectsReady);
-  const projectBookmarksRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    projectBookmarksRef.current?.querySelector<HTMLElement>('[aria-label="Selected project"]')
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [selected?.id, projectTabs.projects.length]);
   const context = contextFor(tab, requestedContext, selected);
   const activeProject = context === "project" ? selected : undefined;
   const roots = allFolders(projects, workspaces, state.folder);
@@ -298,11 +289,40 @@ export default function App() {
   const [transcriptDestination, setTranscriptDestination] = useState<TranscriptDestination | null>(null);
   const [projectTranscriptFolder, setProjectTranscriptFolder] = useState<TranscriptDestination | null>(null);
   const [transcriptSaveFolder, setTranscriptSaveFolder] = useState<TranscriptDestination | null>(null);
-  const [transcriptionOpen, setTranscriptionOpen] = useState(false);
-  const [researchOpen, setResearchOpen] = useState(false);
-  const [researchStarted, setResearchStarted] = useState(false);
-  const researchToggle = useRef<HTMLButtonElement>(null);
-  const closeResearch = () => { setResearchOpen(false); researchToggle.current?.focus(); };
+  const [dockOpen, setDockOpenState] = useState(() => { try { return localStorage.getItem("notesdive:ai-dock-open") === "true"; } catch { return false; } });
+  const [dockTab, setDockTab] = useState<DockTab>(() => { try { return localStorage.getItem("notesdive:ai-dock-tab") === "whisper" ? "whisper" : "research"; } catch { return "research"; } });
+  const setDockOpen = (value: boolean) => {
+    setDockOpenState(value);
+    try { localStorage.setItem("notesdive:ai-dock-open", String(value)); } catch { /* Layout preference only. */ }
+  };
+  useEffect(() => { try { localStorage.setItem("notesdive:ai-dock-tab", dockTab); } catch { /* Layout preference only. */ } }, [dockTab]);
+  const [researchStarted, setResearchStarted] = useState(dockOpen && dockTab === "research");
+  const [whisperStarted, setWhisperStarted] = useState(false);
+  const researchOpen = dockOpen && dockTab === "research";
+  const transcriptionOpen = dockOpen && dockTab === "whisper";
+  const showDock = (next: DockTab) => {
+    if (next === "research") setResearchStarted(true); else setWhisperStarted(true);
+    setDockTab(next); setDockOpen(true);
+  };
+  const setTranscriptionOpen = (value: boolean) => { if (value) showDock("whisper"); else setDockOpen(false); };
+  const setResearchOpen = (value: boolean) => { if (value) showDock("research"); else setDockOpen(false); };
+  const closeResearch = () => setDockOpen(false);
+  const [researchDraft, setResearchDraft] = useState<{ text: string; id: number } | null>(null);
+  const [omniboxOpen, setOmniboxOpen] = useState(false);
+  const [whisper, setWhisper] = useState<TranscriptionStatus>({ working: false, recording: false, phase: "idle", percent: null, savedPath: null });
+  const [toast, setToast] = useState("");
+  const lastSaved = useRef<string | null>(null);
+  useEffect(() => {
+    if (!whisper.savedPath || whisper.savedPath === lastSaved.current) return;
+    lastSaved.current = whisper.savedPath;
+    setToast(`Transcript saved: ${whisper.savedPath.split(/[\\/]/).pop()}`);
+    refreshDiskSpace();
+  }, [whisper.savedPath]);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(""), 6000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
   const [focusDocument, setFocusDocument] = useState(false);
   const [taskBusy, setTaskBusy] = useState(false);
   const navigationBusy = state.busy || taskBusy || libraryEditing;
@@ -334,22 +354,11 @@ export default function App() {
   const cloudReadIds = new Set([...allCloud.readIds, ...projectCloud.readIds]);
   const cloudTasks = [...new Map([...projectCloud.tasks.filter((task) => allCloudIds.has(task.remarkableId) && !allCloud.readIds.includes(task.remarkableId!)), ...allCloud.tasks].map((task) => [`${task.remarkableId}:${task.page}:${task.offset}`, task])).values()];
   const selectedCloudIds = new Set(projectCloud.entries.map((entry) => entry.remarkableId));
-  const globalTasks = [...allLocal.tasks, ...cloudTasks].filter((task) => !task.checked).length;
   const selectedTasks = [...selectedLocal.tasks, ...cloudTasks.filter((task) => selectedCloudIds.has(task.remarkableId))].filter((task) => !task.checked).length;
-  const globalBadges = {
-    projects: { count: projects.projects.filter((project) => !project.archived).length, partial: false },
-    notes: { count: allLocal.loading || allCloud.loading ? null : allLocal.inventory.length + allCloud.entries.length, partial: !!allLocal.error || !!allLocal.unavailable.length || !!allCloud.warnings.length },
-    todos: { count: allLocal.loading || allCloud.loading ? null : globalTasks, partial: !!allLocal.error || !!allLocal.warnings.length || allCloud.entries.some((entry) => !cloudReadIds.has(entry.remarkableId!)) || !!allCloud.warnings.length },
-    remarkable: { count: allCloud.loading ? null : allCloud.entries.length, partial: !!allCloud.warnings.length },
-  };
   const projectBadges = {
     notes: { count: selectedLocal.loading || projectCloud.loading ? null : selectedLocal.inventory.length + projectCloud.entries.length, partial: !!selectedLocal.error || !!selectedLocal.unavailable.length || !!projectCloud.warnings.length },
     todos: { count: selectedLocal.loading || projectCloud.loading ? null : selectedTasks, partial: !!selectedLocal.error || !!selectedLocal.warnings.length || projectCloud.entries.some((entry) => !cloudReadIds.has(entry.remarkableId!)) || !!projectCloud.warnings.length },
   };
-  const badgeDescription = (value: { count: number | null; partial: boolean } | undefined, label: string) => value
-    ? value.count === null ? `${label}: counting…` : `${label}: ${value.count}${value.partial ? (label.toLowerCase().includes("tasks") ? " or more; some sources are unavailable or reMarkable tasks have not been fully read. Open Tasks to read notebook tasks." : " or more; some sources are unavailable.") : ""}`
-    : label;
-  const badge = (value: { count: number | null; partial: boolean } | undefined) => value && <span className="rail-badge" aria-hidden="true">{value.count === null ? "…" : `${new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(value.count)}${value.partial ? "+" : ""}`}</span>;
   const remarkableScope = activeProject || tab === "projects" ? projectCloud : allCloud;
   const rootLabels = new Map(!activeProject && projects.library ? projects.projects.filter((project) => !project.archived).flatMap((project) => project.folders.filter((folder) => folder.startsWith(`${projects.library}/projects/`) && !folder.slice(`${projects.library}/projects/`.length).includes("/")).map((folder) => [folder, project.name] as const)) : []);
   const homeOwners = (resource: { folder: string; remarkableId?: string }) => projects.projects.filter((project) => !project.archived &&
@@ -651,6 +660,16 @@ export default function App() {
         return;
       }
       if (!(event.metaKey || event.ctrlKey) || libraryEditing) return;
+      if (event.key.toLowerCase() === "k" && !event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        setOmniboxOpen((value) => !value);
+        return;
+      }
+      if (event.key.toLowerCase() === "j" && !event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        if (researchOpen) setDockOpen(false); else showDock("research");
+        return;
+      }
       if (event.key.toLowerCase() === "s") {
         event.preventDefault();
         void session.save();
@@ -680,7 +699,7 @@ export default function App() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [editorMode, scopeKey, selectedFolder, noteDestination, libraryEditing]);
+  }, [editorMode, scopeKey, selectedFolder, noteDestination, libraryEditing, researchOpen]);
 
   const open = (path: string, fragment?: string, inline = tab === "projects") => {
     setRemarkableSelection(null);
@@ -1171,95 +1190,21 @@ export default function App() {
               </section>
   );
   return (
-    <DocumentActionContext.Provider value={documentAction}><div className="app-shell">
+    <DocumentActionContext.Provider value={documentAction}><div className="app-shell focus-shell">
       {trashedDocument && <div className="document-toast" role="status">Document moved to Trash <button onClick={() => void restoreDocument()}>Undo</button><button aria-label="Dismiss notification" onClick={() => setTrashedDocument(null)}>×</button></div>}
-      {projectTabs.projects.length > 0 && <div ref={projectBookmarksRef} className="project-bookmarks" role="group" aria-label="Open projects">
-        {projectTabs.projects.map((project) => <aside key={project.id}
-          className={`project-bookmark project-${project.color}${activeProject?.id === project.id ? "" : " inactive"}`}
-          aria-label={selected?.id === project.id ? "Selected project" : `Project tab ${project.name}`} title={project.name}>
-          <ProjectIcon icon={project.icon} size={14} />
-          <button className="icon-button" aria-label={`Close project ${project.name}`}
-            title={`Close project ${project.name}`} disabled={navigationBusy}
-            onClick={() => void closeProjectTab(project.id)}><X size={13} /></button>
-          <button className="project-bookmark-name" aria-label={`Open project ${project.name}`} aria-pressed={activeProject?.id === project.id}
-            disabled={navigationBusy} onClick={() => {
-              void selectProject(project.id);
-            }}>{project.name}</button>
-        </aside>)}
-      </div>}
-      <nav className={`navigation-rail${activeProject ? ` project-navigation project-${activeProject.color}` : ""}`} aria-label="Main navigation">
-        <div className="rail-logo" title="NotesDive"><img src={brandMark} alt="" width="30" height="30" /></div>
-        <button className="rail-button rail-home" title="Home" aria-label="Home"
-          aria-current={context === "all" && tab === "home" ? "page" : undefined}
-          disabled={navigationBusy} onClick={() => navigate("home", "all")}>
-          <Home size={20} />
-        </button>
-        <div className="rail-group rail-all-group" role="group" aria-label="All work">
-          {([
-            { id: "projects", label: "Projects", Icon: FolderKanban },
-            { id: "todos", label: "All tasks", Icon: ListTodo },
-            { id: "notes", label: "All files", Icon: FileText },
-            { id: "remarkable", label: "reMarkable", Icon: Tablet },
-          ] as const).map(({ id, label, Icon }) => (
-            <button key={id} className="rail-button" title={badgeDescription(globalBadges[id], label)} aria-label={label}
-              aria-description={badgeDescription(globalBadges[id], label)}
-              aria-current={context === "all" && tab === id ? "page" : undefined}
-              disabled={navigationBusy} onClick={() => navigate(id, "all")}><Icon size={20} />{badge(globalBadges[id])}</button>
-          ))}
-        </div>
-        {selected && <div className={`rail-group rail-project-group project-${selected.color}`} role="group" aria-label={`Project: ${selected.name}`}>
-          <span className="rail-group-label">PROJECT</span>
-          {([
-            { id: "projects", label: "Project overview", Icon: FolderKanban },
-            { id: "notes", label: "Project files", Icon: FileText },
-            { id: "todos", label: "Project tasks", Icon: ListTodo },
-          ] as const).map(({ id, label, Icon }) => (
-            <button key={id} className="rail-button" title={`${badgeDescription(id === "projects" ? undefined : projectBadges[id], label)} · ${selected.name}`} aria-label={label}
-              aria-description={id === "projects" ? undefined : badgeDescription(projectBadges[id], label)}
-              aria-current={context === "project" && tab === id ? "page" : undefined}
-              disabled={navigationBusy} onClick={() => navigate(id, "project")}>{id === "projects" ? <ProjectIcon icon={selected.icon} size={20} /> : <Icon size={20} />}{id !== "projects" && badge(projectBadges[id])}</button>
-          ))}
-        </div>}
-        <button className="rail-button" title="Local transcription" aria-label="Local transcription" onClick={openTranscription}><Mic size={20} /></button>
-        <div className="rail-bottom">
-          <NavigationMemory />
-          <button
-            className="rail-button"
-            title={libraryEditing ? "Save or cancel project settings first" : "Settings"}
-            aria-label="App settings"
-            aria-current={tab === "settings" ? "page" : undefined}
-            disabled={navigationBusy}
-            onClick={() => navigate("settings")}
-          >
-            <Settings size={20} />
-          </button>
-        </div>
-      </nav>
+      {toast && !trashedDocument && <div className="document-toast" role="status">{toast}<button aria-label="Dismiss notification" onClick={() => setToast("")}>×</button></div>}
+      <TopBar logo={brandMark} page={tab} context={context} projects={projectTabs.projects} activeId={selected?.id ?? null}
+        busy={navigationBusy} scopeLabel={activeProject?.name ?? "Everywhere"}
+        taskCount={projectBadges.todos.count}
+        navigate={navigate}
+        selectProject={(id) => { void selectProject(id); }}
+        closeProject={(id) => { void closeProjectTab(id); }}
+        openSearch={() => setOmniboxOpen(true)}
+        newNote={newNote} canNewNote={resourceProject.folders.length > 0}
+        extras={<><UpdateNotice /><DiskSpace /></>} />
+      <div className="app-body">
       <main className={`main-panel${activeProject ? ` project-workspace project-${activeProject.color}` : ""}`}>
-        <header className="topbar">
-          {tab === "notes" && (
-            <button
-              className="icon-button sidebar-toggle"
-              aria-label="Toggle files sidebar"
-              aria-pressed={sidebar}
-              onClick={() => setSidebar((v) => !v)}
-            >
-              {sidebar ? (
-                <PanelLeftClose size={18} />
-              ) : (
-                <PanelLeftOpen size={18} />
-              )}
-            </button>
-          )}
-          <div
-            className="breadcrumb"
-            title={tab === "notes" && viewDocument ? remarkableSelection?.path ?? `${state.folder?.path}/${assetSelection?.path || state.note?.path}` : `${activeProject?.name ?? "All work"} · ${title}`}
-          >
-            <span className="view-context">{activeProject?.name ?? "All work"}</span>
-            <ChevronRight size={13} />
-            <strong>{tab === "notes" && viewDocument ? remarkableSelection?.name ?? basename(assetSelection?.path || state.note?.path || title) : title}</strong>
-          </div>
-          <button className="quiet-button" style={tab === "remarkable" || documentVisible ? { display: "none" } : undefined} disabled={exporting || state.busy || assetLoading}
+        {tab !== "remarkable" && !documentVisible && tab !== "notes" && <button className="quiet-button page-export" disabled={exporting || state.busy || assetLoading}
             title="Generate and save the current page as PDF"
             onClick={async () => {
               setExporting(true);
@@ -1270,9 +1215,7 @@ export default function App() {
                 });
               } catch (error) { session.report(error); }
               finally { setExporting(false); }
-            }}><Download size={15} />{exporting ? "Preparing…" : "Export PDF"}</button>
-          <UpdateNotice />
-        </header>
+            }}><Download size={14} />{exporting ? "Preparing…" : "PDF"}</button>}
         {state.error && (
           <div
             className={`notice ${state.conflict ? "conflict" : ""}`}
@@ -1314,11 +1257,6 @@ export default function App() {
             </div>
           </div>
         )}
-        <div className={`scope-summary${activeProject ? ` project-${activeProject.color}` : ""}`} role="status" aria-label="Current scope">
-          {activeProject ? <><ProjectIcon icon={activeProject.icon} size={14} /><span><strong>{activeProject.name}</strong> · Only linked folders and their subfolders</span>
-            {!activeProject.folders.length && !activeProject.remarkableFolders?.length && <button className="quiet-button" onClick={() => navigate("projects", "project")}>Link folders in project settings</button>}</>
-            : <><FolderIcon size={14} /><span>{tab === "remarkable" ? "Entire reMarkable library · independent of your selected project" : tab === "projects" ? "All projects in this library · select a project to work within its folders" : tab === "settings" ? "Settings for NotesDive and your connected folders" : "All added local folders and your connected reMarkable library"}</span></>}
-        </div>
         {tab === "remarkable" ? <RemarkableView /> : tab === "settings" ? (
           <section className="workspace-page settings-page" aria-label="App settings">
             <div className="page-heading">
@@ -1424,6 +1362,8 @@ export default function App() {
                 <span className="heading-count" title={`${inventory.length} supported files`}>{inventory.length}</span>
               </h1>
               <div className="notes-heading-actions">
+                <button className="icon-button sidebar-toggle" aria-label="Toggle files sidebar" aria-pressed={sidebar}
+                  onClick={() => setSidebar((v) => !v)}>{sidebar ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}</button>
                 {localRoots.length > 0 && <label className="new-note-destination">New note in <select aria-label="New note folder" value={defaultDestination ?? ""} onChange={(event) => { setNoteDestination(event.target.value); setSelectedFolder([...scoped.rootFolders].find(([, folder]) => folder === event.target.value)?.[0] ?? null); }}>
                   {localRoots.map((folder) => <option key={folder} value={folder}>{[...scoped.rootFolders].find(([, root]) => root === folder)?.[0] ?? folder.split(/[\\/]/).pop()}</option>)}
                 </select></label>}
@@ -1578,9 +1518,20 @@ export default function App() {
           </section>
         )}
       </main>
-      <TranscriptionPanel open={transcriptionOpen} close={() => setTranscriptionOpen(false)}
+      <AiDock open={dockOpen} tab={dockTab} setOpen={(value) => value ? showDock(dockTab) : setDockOpen(false)} setTab={showDock}
+        whisperStatus={{ active: whisper.working, recording: whisper.recording, percent: whisper.percent, done: whisper.phase === "complete" }}
+        research={researchStarted && <ResearchPanel noteId={researchNote?.id ?? null} noteName={researchNote?.name ?? null}
+          noteText={researchNote?.text ?? ""} disabled={!researchNote || state.busy || state.conflict || !!state.error}
+          close={closeResearch} draft={researchDraft} append={(markdown) => {
+            const current = session.getSnapshot();
+            if (!researchNote || current.busy || current.conflict || current.error
+              || JSON.stringify([current.folder?.path, current.note?.path]) !== researchNote.id) return false;
+            session.edit(`${current.text}${current.text.endsWith("\n\n") ? "" : current.text.endsWith("\n") ? "\n" : "\n\n"}${markdown}`);
+            return true;
+          }} />}
+        whisper={whisperStarted || whisper.working || whisper.recording ? <TranscriptionPanel docked onStatus={setWhisper} open={transcriptionOpen} close={() => setTranscriptionOpen(false)}
         openSaved={(folder, path) => { setTranscriptionOpen(false); void openProjectFile(folder, path, undefined, true).catch((error) => session.report(error)); }}
-        saveFolder={transcriptSaveFolder} destination={transcriptDestination} clearDestination={() => setTranscriptDestination(null)} onBusy={setTranscriptionBusy} onSaved={refreshFiles}
+        saveFolder={transcriptSaveFolder} destination={transcriptDestination} clearDestination={() => setTranscriptDestination(null)} onBusy={setTranscriptionBusy} onSaved={() => { refreshFiles(); refreshDiskSpace(); }}
         noteName={researchNote && !state.busy && !state.conflict && !state.error ? researchNote.name : null}
         append={(markdown) => {
           const current = session.getSnapshot();
@@ -1588,26 +1539,16 @@ export default function App() {
             || JSON.stringify([current.folder?.path, current.note?.path]) !== researchNote.id) return false;
           session.edit(`${current.text}${current.text.endsWith("\n\n") ? "" : current.text.endsWith("\n") ? "\n" : "\n\n"}${markdown}`);
           return true;
-        }} />
-      <ResearchSidebar hidden={!researchOpen}
-        onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); closeResearch(); } }}>
-        {researchStarted && <ResearchPanel noteId={researchNote?.id ?? null} noteName={researchNote?.name ?? null}
-          noteText={researchNote?.text ?? ""} disabled={!researchNote || state.busy || state.conflict || !!state.error}
-          close={closeResearch} append={(markdown) => {
-            const current = session.getSnapshot();
-            if (!researchNote || current.busy || current.conflict || current.error
-              || JSON.stringify([current.folder?.path, current.note?.path]) !== researchNote.id) return false;
-            session.edit(`${current.text}${current.text.endsWith("\n\n") ? "" : current.text.endsWith("\n") ? "\n" : "\n\n"}${markdown}`);
-            return true;
-          }} />}
-      </ResearchSidebar>
-      <div className="research-rail">
-        <button ref={researchToggle} className={`research-tab${researchOpen ? " active" : ""}`}
-          aria-label="Toggle research assistant" aria-expanded={researchOpen} aria-controls="research-sidebar"
-          title="Research assistant" onClick={() => { setResearchStarted(true); setResearchOpen((value) => !value); }}>
-          <Search size={16} /><span>Research</span>{researchOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
-        </button>
+        }} /> : null} />
       </div>
+      <Omnibox open={omniboxOpen} close={() => setOmniboxOpen(false)} project={activeProject} projects={projects.projects}
+        searchFiles={searchHome} projectTasks={selectedLocal.tasks} allTasks={allLocal.tasks}
+        openFile={(entry) => void openProjectFile(entry.folder, entry.path).catch((error) => session.report(error))}
+        openTask={(task) => void openProjectFile(task.folder, task.path).catch((error) => session.report(error))}
+        askQwen={(question) => { setResearchDraft({ text: question, id: Date.now() }); showDock("research"); }}
+        transcribe={openTranscription}
+        addTask={activeProject && defaultDestination ? (text) => addProjectItem(defaultDestination, "task", text, "") : null}
+        newNote={resourceProject.folders.length ? newNote : null} />
 
       {modal && (
         <div

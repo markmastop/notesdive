@@ -22,7 +22,10 @@ function engineValue(memory: EngineMemory): string {
   return `${Math.max(1, Math.round(memory.bytes / 1024 ** 2))} MiB`;
 }
 
-export function NavigationMemory() {
+export { engineValue, gib };
+export type { MemoryUsage };
+
+export function useSystemMemory() {
   const [memory, setMemory] = useState<MemoryUsage | null>(null);
 
   useEffect(() => {
@@ -42,7 +45,11 @@ export function NavigationMemory() {
       window.clearTimeout(timeout);
     };
   }, []);
+  return memory;
+}
 
+export function NavigationMemory() {
+  const memory = useSystemMemory();
   if (!memory || memory.totalBytes <= 0) return null;
   const { usedBytes, totalBytes, qwen, whisper } = memory;
   const used = `${format.format(usedBytes / gibibyte)} / ${gib(totalBytes)}`;

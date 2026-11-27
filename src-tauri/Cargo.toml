@@ -1,6 +1,6 @@
 [package]
 name = "notesdive"
-version = "0.21.14"
+version = "0.30.0"
 description = "A quiet home for your Markdown notes"
 license = "MIT"
 authors = ["NotesDive"]

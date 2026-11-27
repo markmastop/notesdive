@@ -10,7 +10,7 @@
 
 ## One rule for every screen
 
-Project selection and viewing context are separate. The global menu always opens **All work**. The project menu explicitly opens the selected project's workspace. The project menu is at the top of the navigation rail; general overviews and Settings are grouped at the bottom. A context label above the content and the navigation/workspace background color identify which is active. Project pages use a soft version of the selected color; document surfaces remain white.
+Project selection and viewing context are separate. The global menu always opens **All work**. The project menu explicitly opens the selected project's workspace. The Home tab in the top bar holds the general overviews; each project tab shows Overview, Files and Tasks when active. Settings is the gear at the right of the top bar. The active tab and the workspace background color identify which is active. Project pages use a soft version of the selected color; document surfaces remain white.
 
 “All” means sources registered with NotesDive: saved local folders, linked folders in active projects in the current project library, and the connected reMarkable library. It does not scan arbitrary folders on the computer. Files are the document types supported by the existing reader.
 

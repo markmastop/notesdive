@@ -11,9 +11,9 @@ import { researchApi, researchMarkdown, researchPrompt, researchSource, type Res
 const largerQwen = "qwen3.5-9b";
 
 type Turn = { provider: ResearchProvider; question: string; content: string; model: string; truncated: boolean; sources: ResearchSource[]; date: Date };
-export function ResearchPanel({ noteId, noteName, noteText, disabled, append, close }: {
+export function ResearchPanel({ noteId, noteName, noteText, disabled, append, close, draft }: {
   noteId: string | null; noteName: string | null; noteText: string; disabled: boolean;
-  append: (markdown: string) => boolean; close: () => void;
+  append: (markdown: string) => boolean; close: () => void; draft?: { text: string; id: number } | null;
 }) {
   const [provider, setProvider] = useState<ResearchProvider>("local");
   const local = provider === "local";
@@ -33,7 +33,8 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
     ? requestedContext
     : contextSizes[0];
   const [loadingModels, setLoadingModels] = useState(false);
-  const [question, setQuestion] = useState("");
+  const [question, setQuestion] = useState(draft?.text ?? "");
+  useEffect(() => { if (draft) setQuestion(draft.text); }, [draft?.id]);
   const [includeNote, setIncludeNote] = useState(true);
   useEffect(() => { if (!local) setIncludeNote(false); }, [noteId, local]);
   const [sources, setSources] = useState<ResearchSource[]>([]);

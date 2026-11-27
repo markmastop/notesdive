@@ -2,7 +2,7 @@
 
 Available in the local macOS Apple Silicon build of NotesDive 0.20.1. Check GitHub Releases for publicly published installers.
 
-Open **Local transcription** using the microphone icon in the navigation rail, or from Settings. Import a recording or record your microphone, choose a language, then select **Transcribe locally**. Dutch is the default. You can review and edit the result, save it as a Markdown file, or add it to the editable Markdown note currently open in the workspace. The destination note is named on the button.
+Open **Local transcription** with the microphone in the AI strip on the right, with `> transcribe` in ⌘K, or from Settings. It opens as the Whisper tab of the AI panel and does not block the rest of the app: you can collapse the panel and keep working while it records or transcribes. Import a recording or record your microphone, choose a language, then select **Transcribe locally**. Dutch is the default. You can review and edit the result, save it as a Markdown file, or add it to the editable Markdown note currently open in the workspace. The destination note is named on the button.
 
 ## QuickTime recordings
 

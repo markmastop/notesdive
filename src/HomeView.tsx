@@ -181,6 +181,7 @@ export function HomeView({
   const openTasks = focusTasks(combined.tasks.filter(
     (task) =>
       !task.checked &&
+      !/(^|\/)_templates\//i.test(task.path) &&
       `${task.text} ${task.path} ${task.projectIds.map((id) => config.projects.find((project) => project.id === id)?.name ?? "").join(" ")}`
         .toLowerCase()
         .includes(term),
@@ -272,10 +273,12 @@ export function HomeView({
   return (
     <section className="workspace-page home-page" aria-label="Home">
       <div className="page-heading dashboard-heading">
-        <div>
-          <span className="eyebrow">NOTESDIVE</span>
-          <h1>Home</h1>
-          <p>{scope ? `${scope.name}: your work, in view.` : "Your work, in view. What needs attention and where to continue."}</p>
+        <div className="day-heading">
+          <h1>{clock.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</h1>
+          <p>{loading ? "Checking your work…" : (() => {
+            const overdue = openTasks.filter((task) => needsAttention(task, "overdue", localToday(clock))).length;
+            return `${openTasks.length} open · ${overdue ? `${overdue} overdue` : "nothing overdue"}`;
+          })()}</p>
         </div>
         <div className="home-folder-actions">
           <button className="quiet-button" onClick={chooseFolder} disabled={busy || !desktop}>
@@ -333,10 +336,6 @@ export function HomeView({
           ))}
         </details>
       )}
-      <div className="cockpit-context">
-        <span>{scope?.name ?? "All projects"}</span>
-        <time dateTime={localToday(clock)}>{clock.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</time>
-      </div>
       <section className={`cockpit-attention${attention ? " has-selection" : ""}`} aria-label="Needs attention">
         <CircleAlert size={17} /> <strong>Needs attention</strong>
         {(["overdue", "today", "blocked"] as const).map((kind) => {

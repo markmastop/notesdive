@@ -7,8 +7,9 @@ import { desktop } from "./api";
 import { audioData, formatTranscript, transcriptFilename, readTranscriptionPreference, renameSpeaker, hasRepetition, recordingExtension, recordingMimeTypes, transcriptMarkdown } from "./transcription";
 
 type Config = { whisper: string; ffmpeg: string; model: string };
-export function TranscriptionPanel({ open, close, noteName, append, destination, clearDestination, onBusy, onSaved, openSaved, saveFolder }: {
-  open: boolean; close: () => void; noteName: string | null; append: (markdown: string) => boolean;
+export type TranscriptionStatus = { working: boolean; recording: boolean; phase: string; percent: number | null; savedPath: string | null };
+export function TranscriptionPanel({ open, close, noteName, append, destination, clearDestination, onBusy, onSaved, openSaved, saveFolder, docked = false, onStatus }: {
+  open: boolean; close: () => void; docked?: boolean; onStatus?: (status: TranscriptionStatus) => void; noteName: string | null; append: (markdown: string) => boolean;
   saveFolder: TranscriptDestination | null;
   destination: TranscriptDestination | null; clearDestination: () => void; onBusy: (busy: boolean) => void; onSaved: () => void; openSaved: (folder: string, path: string) => void;
 }) {
@@ -52,8 +53,12 @@ export function TranscriptionPanel({ open, close, noteName, append, destination,
   useEffect(() => { onBusy(locked); }, [locked, onBusy]);
   useEffect(() => { savedStatus.current?.scrollIntoView({ block: "nearest" }); }, [saved?.path]);
   useEffect(() => {
+    if (docked) return;
     if (open) dialog.current?.showModal(); else dialog.current?.close();
-  }, [open]);
+  }, [open, docked]);
+  useEffect(() => {
+    onStatus?.({ working, recording, phase: progress.phase, percent: progress.percent, savedPath: saved?.path ?? null });
+  }, [working, recording, progress.phase, progress.percent, saved?.path]);
   useEffect(() => {
     if (!open || !desktop) return;
     setChecking(true);
@@ -195,9 +200,10 @@ export function TranscriptionPanel({ open, close, noteName, append, destination,
       }
     } catch (e) { setError(String(e)); } finally { setBusy(false); }
   };
-  return <dialog ref={dialog} className="transcription-dialog" aria-labelledby="transcription-title" onCancel={(event) => { event.preventDefault(); dismiss(); }}>
+  const body = <>
+    {docked ? <p className="transcription-intro">Record or choose an audio/video file. Whisper runs in the background, so you can keep working while it transcribes.</p> : <>
     <header><div><span className="eyebrow">ON YOUR COMPUTER</span><h2 id="transcription-title">Local transcription</h2></div><button className="icon-button" aria-label="Close transcription" onClick={dismiss}><X size={18} /></button></header>
-    <p>Record your microphone or choose an audio/video file. Audio and transcripts stay on your computer. No account or API key required.</p>
+    <p>Record your microphone or choose an audio/video file. Audio and transcripts stay on your computer. No account or API key required.</p></>}
     {!desktop && <p role="status">Local transcription is available in the NotesDive desktop app.</p>}
     <fieldset disabled={!desktop || locked}>
       <button className="quiet-button" aria-expanded={setup} onClick={() => setSetup(!setup)}>Transcription setup{ready ? " · configured" : " · required"}</button>
@@ -265,6 +271,8 @@ export function TranscriptionPanel({ open, close, noteName, append, destination,
         <button className="quiet-button" disabled={locked || !text.trim()} onClick={() => void save()}>{saved ? "Export a Markdown copy…" : "Save as Markdown"}</button>
         <button className="quiet-button" disabled={locked || !text.trim() || !noteName} onClick={() => { if (append(transcriptMarkdown(transcriptSource, text))) setNotice(`Added to ${noteName}.`); else setError("Open an editable Markdown note first."); }}>Add to {noteName || "open note"}</button></div>
     </div>}
-    <p className="transcription-footnote">Closing this window stops the microphone. Transcription continues until finished or cancelled. Recordings and transcripts remain here during this app session; save them to keep them after quitting. Check names and details against the audio.</p>
-  </dialog>;
+    <p className="transcription-footnote">{docked ? "Collapsing this panel keeps recording and transcription running." : "Closing this window stops the microphone. Transcription continues until finished or cancelled."} Recordings and transcripts remain here during this app session; save them to keep them after quitting. Check names and details against the audio.</p>
+  </>;
+  if (docked) return <section className="transcription-docked" aria-label="Local transcription" hidden={!open}>{body}</section>;
+  return <dialog ref={dialog} className="transcription-dialog" aria-labelledby="transcription-title" onCancel={(event) => { event.preventDefault(); dismiss(); }}>{body}</dialog>;
 }

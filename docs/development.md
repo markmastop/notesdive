@@ -113,7 +113,7 @@ The following notes describe earlier releases and prototypes. They are retained 
 
 ### Feature baseline (v0.5)
 
-- A compact navigation rail for **Home**, **Files**, and **Todos**. The file pane can be collapsed, and the document header stays compact.
+- A 48-pixel top bar that doubles as the macOS title bar: project tabs with their views, ⌘K search, free disk space, a new-note button and Settings. Local AI (Research and Whisper) docks on the right. The file pane can be collapsed, and the document header stays compact.
 - Home is the starting dashboard; Settings manages remembered folder shortcuts without deleting their files.
 - Todos gathers tasks from all Markdown notes in the folder and its subfolders. Search, filter by open/completed/all, check off tasks, and jump to the source note.
 - A native folder picker adds local folders and restores the last active folder on launch.
