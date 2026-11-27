@@ -25,6 +25,7 @@ export function FolderBrowser({
   openSync,
   expandedFolders,
   onExpandedFolders,
+  folderTarget,
 }: {
   entries: Entry[];
   selected: string | null;
@@ -37,6 +38,8 @@ export function FolderBrowser({
   directories?: string[];
   syncPaths?: Set<string>;
   openSync?: (path: string, trigger: HTMLElement) => void;
+  /** Where a subfolder lives on disk; undefined for linked roots and cloud folders, which cannot be changed here. */
+  folderTarget?: (path: string) => { folder: string; path: string } | undefined;
 }) {
   const [localExpanded, setLocalExpanded] = useState<Set<string>>(new Set());
   const expanded = expandedFolders ?? localExpanded;
@@ -116,7 +119,9 @@ export function FolderBrowser({
               ) : (
                 <span className="folder-disclosure" />
               )}
-              <button
+              {(() => {
+                const target = folderTarget?.(path);
+                const row = <button
                 className={`folder-choice${syncPaths?.has(path) ? " has-sync" : ""}`}
                 title={path}
                 aria-label={`Folder ${path}`}
@@ -133,7 +138,9 @@ export function FolderBrowser({
                 <span>{path.split("/").pop()}</span>
                 {syncPaths?.has(path) && <span className="folder-sync-slot" aria-hidden="true" />}
                 <b>{count}</b>
-              </button>
+              </button>;
+                return target ? <DocumentActions kind="folder" folder={target.folder} path={target.path} label={`folder ${path}`} disabled={busy}>{row}</DocumentActions> : row;
+              })()}
               {syncPaths?.has(path) && <button type="button" className="folder-tree-sync"
                 aria-label={`Open sync for ${path}`} title="Open sync · Sync now"
                 disabled={busy || !openSync} onClick={(event) => openSync?.(path, event.currentTarget)}>
@@ -161,8 +168,16 @@ export function DocumentsView({
   choose,
   syncControl,
   source,
+  edit,
+  openMode,
+  setOpenMode,
+  taskCounts,
 }: {
   entries: Entry[];
+  edit?: (path: string) => void;
+  openMode?: "preview" | "edit";
+  setOpenMode?: (mode: "preview" | "edit") => void;
+  taskCounts?: Map<string, number>;
   source?: (path: string) => { folder: string; path: string } | undefined;
   selected: string | null;
   recent: boolean;
@@ -178,11 +193,14 @@ export function DocumentsView({
   syncControl?: ReactNode;
 }) {
   const [sort, setSort] = useState<"recent" | "name">("recent");
+  const [origin, setOrigin] = useState<"all" | "local" | "remarkable">("all");
+  const hasCloud = entries.some((entry) => !!entry.remarkableId);
   const [limit, setLimit] = useState(60);
   const scroll = useRef<HTMLDivElement>(null);
   const notes = useMemo(() => {
     const filtered = entries.filter(
-      (entry) => !selected || entry.path.slice(0, entry.path.lastIndexOf("/")) === selected,
+      (entry) => (!selected || entry.path.slice(0, entry.path.lastIndexOf("/")) === selected)
+        && (origin === "all" || (origin === "remarkable") === !!entry.remarkableId),
     );
     filtered.sort(
       (a, b) =>
@@ -191,7 +209,7 @@ export function DocumentsView({
         a.path.localeCompare(b.path),
     );
     return recent ? filtered.slice(0, 50) : filtered;
-  }, [entries, selected, recent, sort]);
+  }, [entries, selected, recent, sort, origin]);
   useEffect(() => {
     setLimit(60);
     scroll.current?.scrollTo(0, 0);
@@ -213,6 +231,21 @@ export function DocumentsView({
         </div>
         <div className="documents-list-actions">
           {syncControl}
+          {hasCloud && <label className="document-sort">
+            Source{" "}
+            <select aria-label="File source" value={origin} onChange={(event) => setOrigin(event.target.value as typeof origin)}>
+              <option value="all">All</option>
+              <option value="local">Local</option>
+              <option value="remarkable">reMarkable</option>
+            </select>
+          </label>}
+          {setOpenMode && <label className="document-sort" title="What a single click on a file does. Double-click always opens the editor.">
+            Open{" "}
+            <select aria-label="Open files in" value={openMode ?? "preview"} onChange={(event) => setOpenMode(event.target.value as "preview" | "edit")}>
+              <option value="preview">Preview</option>
+              <option value="edit">Editor</option>
+            </select>
+          </label>}
           <label className="document-sort">
             Sort{" "}
             <select
@@ -230,7 +263,7 @@ export function DocumentsView({
       <div className="documents-status" role="status">
         {loading
           ? "Checking your files…"
-          : `${notes.length} ${query ? "matching " : ""}supported files`}
+          : `${notes.length} ${query ? "matching " : ""}supported files${!query && notes.length !== entries.length ? ` · ${entries.length} in total` : ""}`}
       </div>
       {error && (
         <div className="list-warning" role="alert">
@@ -254,10 +287,12 @@ export function DocumentsView({
             aria-current={selectedPath === note.path ? "page" : undefined}
             disabled={busy}
             onClick={() => open(note.path)}
+            onDoubleClick={() => edit?.(note.path)}
           >
             <DocumentIcon path={note.path} remarkable={!!note.remarkableId} />
             <span className="document-card-body">
-              <strong>{fileKind(note.path) === "markdown" ? note.name.replace(/\.(md|markdown)$/i, "") : note.name}</strong>
+              <strong>{fileKind(note.path) === "markdown" ? note.name.replace(/\.(md|markdown)$/i, "") : note.name}
+                {!!taskCounts?.get(note.path) && <span className="document-task-count">{taskCounts.get(note.path)} {taskCounts.get(note.path) === 1 ? "task" : "tasks"}</span>}</strong>
               <small>{note.path}</small>
               {note.snippet && <p>{note.snippet}</p>}
               {note.modified > 0 && (

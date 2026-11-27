@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { DocumentActions } from "./DocumentActions";
 import { ArrowUpRight, CalendarDays, ChevronRight, CircleDot, Plus, Radio, Sun, X } from "lucide-react";
 import type { RemarkableScopeData } from "./useRemarkableScope";
 import { folderName, type ProjectTodo, type Projects } from "./projects";
@@ -236,7 +237,7 @@ export function HomeView({ config, cloud, data, loading, busy, open, openInProje
               <ul className="home-recent">
                 {recent.map(({ entry, time }) => {
                   const owner = entry.remarkableId ? undefined : project(entry.projectIds, entry.folder);
-                  return <li key={`${entry.folder}/${entry.path}`}>
+                  return <li key={`${entry.folder}/${entry.path}`}><DocumentActions folder={entry.remarkableId ? undefined : entry.folder} path={entry.path} disabled={busy}>
                     <button disabled={busy} title={owner ? `Open in ${owner.name}: ${entry.folder}/${entry.path}` : `${entry.folder}/${entry.path}`}
                       onClick={() => owner ? openInProject(owner.id, entry.folder, entry.path) : open(entry.folder, entry.path)}>
                       <span className={`home-project-dot${owner ? ` project-${owner.color}` : ""}`} aria-hidden="true" />
@@ -244,7 +245,7 @@ export function HomeView({ config, cloud, data, loading, busy, open, openInProje
                       <span className="home-recent-project">{owner?.name ?? folderName(entry.folder)}</span>
                       <span className="home-recent-time">{timeLabel(time)}</span>
                     </button>
-                  </li>;
+                  </DocumentActions></li>;
                 })}
               </ul>
               {!recent.length && <p className="home-empty">{loading ? "Checking…" : "Open or create a note to start working."}</p>}
@@ -272,8 +273,8 @@ export function HomeView({ config, cloud, data, loading, busy, open, openInProje
                   {feedRows.slice(0, streamLimit).map((row) => row.kind === "task"
                     ? <li key={`t:${row.task.folder}/${row.task.path}:${row.task.offset}`}><button disabled={busy} onClick={() => open(row.task.folder, row.task.path, row.task.page)}>
                       <span className="home-stream-kind">Task</span><span className="home-recent-name">{row.task.text}</span></button></li>
-                    : <li key={`d:${row.entry.folder}/${row.entry.path}`}><button disabled={busy} onClick={() => open(row.entry.folder, row.entry.path)}>
-                      <span className="home-stream-kind">Note</span><span className="home-recent-name">{display((row.entry as HomeEntry).path)}</span><span className="home-recent-time">{timeLabel(row.entry.modified)}</span></button></li>)}
+                    : <li key={`d:${row.entry.folder}/${row.entry.path}`}><DocumentActions folder={row.entry.remarkableId ? undefined : row.entry.folder} path={row.entry.path} disabled={busy}><button disabled={busy} onClick={() => open(row.entry.folder, row.entry.path)}>
+                      <span className="home-stream-kind">Note</span><span className="home-recent-name">{display((row.entry as HomeEntry).path)}</span><span className="home-recent-time">{timeLabel(row.entry.modified)}</span></button></DocumentActions></li>)}
                 </ul>
                 {!feedRows.length && <p className="home-empty">No work matches this stream.</p>}
                 {feedRows.length > streamLimit && <button className="home-more" onClick={() => setStreamLimit((limit) => limit + 20)}>Show more</button>}

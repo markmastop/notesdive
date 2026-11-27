@@ -59,6 +59,8 @@ const githubRelease = (version: string) => ({
     browser_download_url: `https://github.com/markmastop/notesdive/releases/download/v${version}/NotesDive-macOS-Apple-Silicon.dmg` }],
 });
 test.beforeEach(async ({ page }) => {
+  // Most tests edit straight away; the Files preview has its own test.
+  await page.addInitScript(() => { if (!localStorage.getItem("notesdive:open-mode")) localStorage.setItem("notesdive:open-mode", "edit"); });
   await page.route("https://api.github.com/repos/markmastop/notesdive/releases/latest", (route) => route.fulfill({
     json: githubRelease("0.8.0"),
     headers: { "Access-Control-Allow-Origin": "*" },
@@ -297,7 +299,19 @@ test.beforeEach(async ({ page }) => {
             return { folder: secondFolder, note };
           }
           if (command === "document_action") {
-            if (args.action === "reveal") return path;
+            if (args.action === "reveal" || args.action === "reveal-folder") return path;
+            if (args.action === "rename-folder") {
+              const next = path.split("/").slice(0, -1).concat(String(args.name)).join("/");
+              if (Object.keys(source).some((key) => key.startsWith(`${next}/`))) throw "A file or folder with this name already exists.";
+              for (const key of Object.keys(source).filter((key) => key.startsWith(`${path}/`))) { source[next + key.slice(path.length)] = source[key]; delete source[key]; }
+              return next;
+            }
+            if (args.action === "trash-folder") {
+              const files = Object.fromEntries(Object.entries(source).filter(([key]) => key.startsWith(`${path}/`)));
+              Object.keys(files).forEach((key) => delete source[key]);
+              (window as any).__test.trashed = { root, path, files }; return "trash-token";
+            }
+            if (args.action === "restore" && (window as any).__test.trashed?.files) { const item = (window as any).__test.trashed; Object.assign(disk(item.root), item.files); return item.path; }
             if (args.action === "rename") {
               const next = path.split("/").slice(0, -1).concat(String(args.name)).join("/");
               if (next in source) throw "Name already exists";
@@ -1772,10 +1786,10 @@ test("projects collect two roots, persist settings, and open the correct same-na
   await expect(page.getByRole("heading", { name: "Research project", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Unpin project", exact: true })).toBeVisible();
   await page.getByRole("textbox", { name: "Search project" }).fill("cross-folder discovery");
-  await expect(page.getByRole("region", { name: "Project files" }).locator(".recent-notes").getByRole("button")).toHaveCount(1);
+  await expect(page.getByRole("region", { name: "Project files" }).locator(".recent-notes").getByRole("button").filter({ hasText: /\S/ })).toHaveCount(1);
   await expect(page.getByRole("region", { name: "Project files" })).toContainText("Research.md");
   await page.getByRole("textbox", { name: "Search project" }).fill("Welcome");
-  await expect(page.getByRole("region", { name: "Project files" }).locator(".recent-notes").getByRole("button")).toHaveCount(2);
+  await expect(page.getByRole("region", { name: "Project files" }).locator(".recent-notes").getByRole("button").filter({ hasText: /\S/ })).toHaveCount(2);
   await page.getByRole("region", { name: "Project files" }).getByRole("button").filter({ hasText: "Projects · Welcome.md" }).click();
   await expect(page.locator(".ProseMirror")).toContainText("Project research");
   await goGlobal(page, "Projects");
@@ -2042,8 +2056,8 @@ test("project cockpit puts the goal, cross-folder work and editable links togeth
   expect(linkBox.x).toEqual(taskBox.x);
   expect(linkBox.y).toBeLessThan(700);
   await expect(files.getByRole("heading", { name: "Project stream" })).toBeVisible();
-  await expect(files.locator(".recent-notes > button").first()).toContainText("Recent 8.md");
-  await expect(files.locator(".recent-notes > button").nth(4)).toBeInViewport();
+  await expect(files.locator(".recent-notes > button, .recent-notes > .document-action-row > button:first-child").first()).toContainText("Recent 8.md");
+  await expect(files.locator(".recent-notes > button, .recent-notes > .document-action-row > button:first-child").nth(4)).toBeInViewport();
   await page.screenshot({ path: `test-results/project-documents-height-${testInfo.project.name}.png`, animations: "disabled" });
   await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
     configurable: true,
@@ -4025,6 +4039,68 @@ test("day overview keeps undated work in one row and Continue stays short", asyn
 });
 
 
+test("Files opens a read-only preview; double-click or Edit opens the editor", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("notesdive:open-mode", "preview"));
+  await page.goto("/");
+  await page.evaluate(() => { (window as any).__test.files["Plan.md"] = "Intro line\n\n- [ ] Draft the plan\n- [x] Done already\n"; });
+  await goGlobal(page, "All files");
+  await page.getByRole("button", { name: "Refresh files", exact: true }).click();
+  const files = page.getByRole("region", { name: "Notes overview" });
+  await expect(files.getByRole("button", { name: "Plan", exact: true })).toContainText("1 task");
+  await files.getByRole("button", { name: "Plan", exact: true }).click();
+  const preview = page.getByRole("region", { name: "Document preview" });
+  await expect(preview.getByRole("heading", { name: "Plan", exact: true })).toBeVisible();
+  await expect(preview).toContainText("1 open task");
+  await expect(preview).toContainText("Intro line");
+  await expect(page.getByRole("textbox", { name: "Visual editor" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page.locator(".ProseMirror")).toContainText("Intro line");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(preview).toBeVisible();
+  await preview.locator(".document-preview-body").dblclick();
+  await expect(page.locator(".ProseMirror")).toContainText("Intro line");
+  await files.getByRole("button", { name: "Welcome", exact: true }).click();
+  await expect(preview).toBeVisible();
+  await files.getByRole("button", { name: "Welcome", exact: true }).dblclick();
+  await expect(page.locator(".ProseMirror")).toBeVisible();
+  await page.getByRole("combobox", { name: "Open files in" }).selectOption("edit");
+  await files.getByRole("button", { name: "Plan", exact: true }).click();
+  await expect(page.locator(".ProseMirror")).toContainText("Intro line");
+  await page.screenshot({ path: "test-results/files-preview.png" });
+});
+
+test("folders can be renamed, moved to Trash with confirmation and restored", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    const app = (window as any).__test;
+    app.files["Archive/Old notes.md"] = "# Old notes";
+    app.files["Archive/Deep/Older.md"] = "# Older";
+  });
+  await goGlobal(page, "All files");
+  await page.getByRole("button", { name: "Refresh files", exact: true }).click();
+  const folders = page.getByRole("navigation", { name: "File folders" });
+  await folders.getByRole("button", { name: "Toggle folder Fieldnotes", exact: true }).click();
+  await expect(folders.getByRole("button", { name: "Actions for folder Fieldnotes", exact: true })).toHaveCount(0);
+  await folders.getByRole("button", { name: "Actions for folder Fieldnotes/Archive", exact: true }).click();
+  await page.getByRole("group", { name: "Folder actions" }).getByRole("button", { name: "Rename" }).click();
+  await page.getByRole("textbox", { name: "Folder name" }).fill("Archived");
+  await page.getByRole("textbox", { name: "Folder name" }).press("Enter");
+  await expect(folders.getByRole("button", { name: "Folder Fieldnotes/Archived", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__test.files["Archived/Deep/Older.md"])).toBe("# Older");
+  await folders.getByRole("button", { name: "Actions for folder Fieldnotes/Archived", exact: true }).click();
+  const menu = page.getByRole("group", { name: "Folder actions" });
+  await menu.getByRole("button", { name: "Move to Trash" }).click();
+  await expect(menu).toContainText("everything in it");
+  await menu.getByRole("button", { name: "Move folder to Trash" }).click();
+  await expect(folders.getByRole("button", { name: "Folder Fieldnotes/Archived", exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => Object.keys((window as any).__test.files).some((key) => key.startsWith("Archived/")))).toBe(false);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__test.files["Archived/Old notes.md"])).toBe("# Old notes");
+  await page.getByRole("button", { name: "Welcome", exact: true }).click();
+  await page.getByRole("button", { name: "Actions for open document Welcome.md", exact: true }).click();
+  await expect(page.getByRole("group", { name: "Document actions" }).getByRole("button", { name: "Move to Trash" })).toBeVisible();
+});
+
 test("document actions rename, trash and undo from the document list", async ({ page }) => {
   await page.goto("/");
   await goGlobal(page, "All files");
@@ -4060,7 +4136,7 @@ test("project workspace tabs browse trees and edit documents inline", async ({ p
   await expect(workspace.getByRole("heading", { name: "Project stream" })).toBeVisible();
   await workspace.getByRole("heading", { name: "Research project", exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: `test-results/project-workspace-overview-${testInfo.project.name}.png` });
-  await workspace.locator(".project-stream-list > button").filter({ hasText: "Project draft.md" }).click();
+  await workspace.locator(".project-stream-list > button, .project-stream-list > .document-action-row > button:first-child").filter({ hasText: "Project draft.md" }).click();
   await expect(workspace.getByRole("tab", { name: /^Files/ })).toHaveAttribute("aria-selected", "true");
   const files = workspace.getByRole("region", { name: "Project files" });
   await expect(files.getByRole("button", { name: "Folder Fieldnotes/Ideas/Deep", exact: true })).toHaveAttribute("aria-current", "page");
@@ -4093,7 +4169,7 @@ test("project workspace tabs browse trees and edit documents inline", async ({ p
   await page.screenshot({ path: `test-results/project-workspace-files-${testInfo.project.name}.png` });
   await reader.getByRole("button", { name: "Back to notes", exact: true }).click();
   await workspace.getByRole("tab", { name: "Overview", exact: true }).click();
-  await workspace.locator(".project-stream-list > button").filter({ hasText: "Meetings/Weekly notes" }).click();
+  await workspace.locator(".project-stream-list > button, .project-stream-list > .document-action-row > button:first-child").filter({ hasText: "Meetings/Weekly notes" }).click();
   const cloud = workspace.getByRole("region", { name: "Project reMarkable documents" });
   await expect(cloud.getByRole("button", { name: "Folder reMarkable · Work/Meetings", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(cloud.locator(".recent-notes .document-action-row")).toHaveCount(1);

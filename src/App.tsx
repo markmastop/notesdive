@@ -5,7 +5,7 @@ import { AiDock, type DockTab } from "./AiDock";
 import { DiskSpace, refreshDiskSpace } from "./DiskSpace";
 import { FreeMemory } from "./FreeMemory";
 import { NoteFind } from "./NoteFind";
-import { DocumentActionContext, type DocumentAction } from "./DocumentActions";
+import { DocumentActionContext, DocumentActions, type DocumentAction } from "./DocumentActions";
 import { useProjectTabs } from "./useProjectTabs";
 import {
   useEffect,
@@ -52,6 +52,7 @@ import type { TranscriptDestination } from "./transcription";
 import { TranscriptionPanel, type TranscriptionStatus } from "./TranscriptionPanel";
 import { ResearchPanel } from "./ResearchPanel";
 import { RichEditor } from "./RichEditor";
+import { DocumentPreview } from "./DocumentPreview";
 import { exportPdf, suggestedMarkdownPdfOrientation, type PdfOrientation } from "./pdfExport";
 import { renderMarkdown } from "./markdown";
 import { isMarp } from "./isMarp";
@@ -447,6 +448,17 @@ export default function App() {
     setFocusDocument(false);
   };
   const [refresh, setRefresh] = useState(0);
+  // Files open as a read-only preview unless you choose the editor (double-click, Edit, or the Open setting).
+  const [openMode, setOpenModeState] = useState<"preview" | "edit">(() => { try { return localStorage.getItem("notesdive:open-mode") === "edit" ? "edit" : "preview"; } catch { return "preview"; } });
+  const setOpenMode = (mode: "preview" | "edit") => { setOpenModeState(mode); try { localStorage.setItem("notesdive:open-mode", mode); } catch { /* Preference only. */ } };
+  const [notePreview, setNotePreview] = useState(false);
+  const editNext = useRef(false);
+  const previewNext = useRef(false);
+  useEffect(() => {
+    // Documents opened another way (new note, Finder, restored project) start in the editor.
+    setNotePreview(previewNext.current);
+    previewNext.current = false;
+  }, [state.folder?.path, state.note?.path]);
   const [preview, setPreview] = useState(
     () => localStorage.getItem("notesdive-preview") === "true",
   );
@@ -753,6 +765,10 @@ export default function App() {
   }, [editorMode, scopeKey, selectedFolder, noteDestination, libraryEditing, researchOpen]);
 
   const open = (path: string, fragment?: string, inline = tab === "projects") => {
+    const preview = openMode === "preview" && !editNext.current;
+    editNext.current = false;
+    previewNext.current = preview && fileKind(path) === "markdown";
+    setNotePreview(preview);
     setRemarkableSelection(null);
     if (fileKind(path) !== "markdown") {
       const folder = session.getSnapshot().folder?.path;
@@ -830,18 +846,23 @@ export default function App() {
     } catch (error) { session.report(error); }
   };
   const documentAction = async (folder: string, path: string, action: DocumentAction, name?: string) => {
+    const isFolder = action.endsWith("-folder");
+    const reveal = action.startsWith("reveal");
     const current = session.getSnapshot();
-    const opened = current.folder?.path === folder && (current.note?.path === path || assetSelection?.path === path);
-    if (action !== "reveal" && opened && !await session.save()) throw Error("Save the document before continuing.");
+    const openPath = current.folder?.path === folder ? assetSelection?.path ?? current.note?.path : undefined;
+    const opened = !!openPath && (isFolder ? openPath.startsWith(`${path}/`) : openPath === path);
+    if (!reveal && opened && !await session.save()) throw Error("Save the document before continuing.");
     const next = await invoke<string>("document_action", { folder, path, action, name: name ?? null });
-    if (action === "trash") setTrashedDocument({ folder, token: next });
-    if (action !== "reveal" && opened) {
+    if (action === "trash" || action === "trash-folder") setTrashedDocument({ folder, token: next });
+    if (!reveal && opened) {
       await session.closeDocument();
       setAssetSelection(null); setAsset(null);
       if (action === "rename") await openProjectFile(folder, next);
+      else if (action === "rename-folder") await openProjectFile(folder, next + openPath!.slice(path.length));
       else setViewDocument(false);
     }
-    if (action !== "reveal") {
+    if (!reveal) {
+      if (isFolder && selectedFolder) setSelectedFolder(null);
       refreshFiles();
       window.dispatchEvent(new Event("document-files-changed"));
     }
@@ -893,6 +914,11 @@ export default function App() {
     catch (error) { setTaskError(String(error)); }
     finally { setTaskBusy(false); }
   };
+  const scopedTaskCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const task of scoped.tasks) if (!task.checked) counts.set(task.path, (counts.get(task.path) ?? 0) + 1);
+    return counts;
+  }, [scoped.tasks]);
   const scopedSelectedPath = scoped && state.folder
     ? [...scoped.sources].find(([, source]) => source.folder === state.folder!.path && source.path === (assetSelection?.path || state.note?.path))?.[0]
     : assetSelection?.path || state.note?.path;
@@ -1059,7 +1085,9 @@ export default function App() {
                 {viewDocument && assetSelection && (
                   <>
                     <div className="notes-reader-header">
-                      <span className="notes-reader-path" title={assetSelection.path}>{assetSelection.path}</span>
+                      <DocumentActions className="reader-actions" label={`open document ${assetSelection.path.split("/").pop()}`} folder={assetSelection.folder} path={assetSelection.path} disabled={state.busy}>
+                        <span className="notes-reader-path" title={assetSelection.path}>{assetSelection.path}</span>
+                      </DocumentActions>
                       <div className="topbar-actions">
                         {documentPdfButton}
                         <button className="quiet-button" onClick={() => setRefresh((value) => value + 1)} disabled={assetLoading}><RefreshCw size={14} /> Refresh file</button>
@@ -1073,15 +1101,15 @@ export default function App() {
                 {viewDocument && !remarkableSelection && !assetSelection && state.note && (
                   <>
                     <div className="notes-reader-header">
-                      <span
-                        className="notes-reader-path"
-                        title={state.note.path}
-                      >
-                        {state.note.path}
-                      </span>
+                      <DocumentActions className="reader-actions" label={`open document ${state.note.path.split("/").pop()}`} folder={state.folder?.path} path={state.note.path} disabled={state.busy}>
+                        <span className="notes-reader-path" title={state.note.path}>{state.note.path}</span>
+                      </DocumentActions>
                       <div className="topbar-actions">
-                        {viewDocument && state.note && (
+                        {notePreview && !marp && <button className="primary-button note-edit-button" disabled={state.busy} onClick={() => setNotePreview(false)}>Edit</button>}
+                        {notePreview && !marp && noteDownload}
+                        {viewDocument && state.note && !(notePreview && !marp) && (
                           <>
+                            {!marp && <button className="quiet-button" title="Show as preview" disabled={state.busy} onClick={() => setNotePreview(true)}>Preview</button>}
                             {marp ? <div className="editor-mode" role="group" aria-label="Presentation mode">
                               <button aria-pressed={!marpEditing && !marpSlideEditing} onClick={() => { setSourceFind(0); setMarpEditing(false); setMarpSlideEditing(false); }}>Slides</button>
                               <button aria-pressed={marpSlideEditing && !marpEditing} onClick={() => { setSourceFind(0); setMarpEditing(false); setMarpSlideEditing(true); }}>Edit slide</button>
@@ -1177,7 +1205,11 @@ export default function App() {
                     </div>
                     {visualNote && visualFind > 0 && <NoteFind reader={readerRef} focusRequest={visualFind}
                       onClose={() => { setVisualFind(0); readerRef.current?.querySelector<HTMLElement>(".ProseMirror")?.focus(); }} />}
-                    {marp && !marpEditing ? <Suspense fallback={<p className="asset-message" role="status">Loading presentation…</p>}><MarpViewer index={marpIndex} onNavigate={setMarpIndex} editing={marpSlideEditing} onEdit={() => setMarpSlideEditing(true)} disabled={state.busy} onChange={(text) => session.edit(text)} text={state.text} folder={state.folder!.path} notePath={state.note.path} library={projects.library ?? null} /></Suspense> : <div
+                    {notePreview && !marp && state.folder ? <DocumentPreview folder={state.folder.path} notePath={state.note.path} text={state.text}
+                      context={activeProject?.name ?? state.folder.name}
+                      modified={projectScope.inventory.find((entry) => entry.folder === state.folder!.path && entry.path === state.note!.path)?.modified}
+                      openTasks={projectScope.tasks.filter((task) => !task.checked && task.folder === state.folder!.path && task.path === state.note!.path).length}
+                      edit={() => setNotePreview(false)} /> : marp && !marpEditing ? <Suspense fallback={<p className="asset-message" role="status">Loading presentation…</p>}><MarpViewer index={marpIndex} onNavigate={setMarpIndex} editing={marpSlideEditing} onEdit={() => setMarpSlideEditing(true)} disabled={state.busy} onChange={(text) => session.edit(text)} text={state.text} folder={state.folder!.path} notePath={state.note.path} library={projects.library ?? null} /></Suspense> : <div
                       className={`document-panels ${showPreview ? "with-preview" : ""}`}
                     >
                       <section className="editor-panel" aria-label="Editor">
@@ -1218,7 +1250,7 @@ export default function App() {
                         </section>
                       )}
                     </div>}
-                    <footer className="document-footer">
+                    {!(notePreview && !marp) && <footer className="document-footer">
                       <span>
                         {wordCount.toLocaleString()} words
                         <span className="footer-dot">·</span>
@@ -1227,7 +1259,7 @@ export default function App() {
                       <span>
                         UTF-8<span className="footer-dot">·</span>Autosave on
                       </span>
-                    </footer>
+                    </footer>}
                   </>
                 )}
 
@@ -1242,7 +1274,7 @@ export default function App() {
   );
   return (
     <DocumentActionContext.Provider value={documentAction}><div className="app-shell focus-shell">
-      {trashedDocument && <div className="document-toast" role="status">Document moved to Trash <button onClick={() => void restoreDocument()}>Undo</button><button aria-label="Dismiss notification" onClick={() => setTrashedDocument(null)}>×</button></div>}
+      {trashedDocument && <div className="document-toast" role="status">Moved to Trash <button onClick={() => void restoreDocument()}>Undo</button><button aria-label="Dismiss notification" onClick={() => setTrashedDocument(null)}>×</button></div>}
       {toast && !trashedDocument && <div className="document-toast" role="status">{toast}<button aria-label="Dismiss notification" onClick={() => setToast("")}>×</button></div>}
       <TopBar logo={brandMark} fullscreen={windowFullscreen} page={tab} context={context} projects={projectTabs.projects} allProjects={projects.projects} activeId={selected?.id ?? null}
         busy={navigationBusy} scopeLabel={activeProject?.name ?? "Everywhere"}
@@ -1515,12 +1547,21 @@ export default function App() {
                   recent={recentNotes}
                   busy={false}
                   select={selectFolder}
+                  folderTarget={(path) => {
+                    const [label, ...rest] = path.split("/");
+                    const root = scoped.rootFolders.get(label);
+                    return root && rest.length && root.startsWith("/") ? { folder: root, path: rest.join("/") } : undefined;
+                  }}
                 />
               </aside>
               <DocumentsView
                 key={scopeKey}
                 source={(path) => scoped.sources.get(path)}
                 entries={fileEntries}
+                openMode={openMode}
+                setOpenMode={setOpenMode}
+                edit={(path) => { editNext.current = true; openScoped(path); }}
+                taskCounts={scopedTaskCounts}
                 selected={selectedFolder}
                 recent={recentNotes}
                 query={query}

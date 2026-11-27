@@ -2846,8 +2846,8 @@ button svg {
 .project-stream-list { min-height: 0; flex: 1; }
 .stream-filters { margin: 14px 0 6px; }
 .project-stream-list { max-height: 570px; overflow: auto; }
-.project-stream-list > button { width: 100%; text-align: left; display: flex; align-items: center; gap: 12px; }
-.project-stream-list > button > span { flex: 1; min-width: 0; }
+.project-stream-list > button, .project-stream-list > .document-action-row > button:first-child { width: 100%; text-align: left; display: flex; align-items: center; gap: 12px; }
+.project-stream-list > button > span, .project-stream-list > .document-action-row > button:first-child > span { flex: 1; min-width: 0; }
 .project-stream-list .stream-date { font-size: 10px; margin-bottom: 5px; color: var(--muted); }
 .project-file-controls { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 12px 0; font-size: 12px; }
 .project-file-controls > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3386,3 +3386,27 @@ button svg {
 .home-task-title:hover { text-decoration: underline; text-underline-offset: 2px; }
 .home-project-card .home-file-chip { display: none; }
 .home-recent-project { flex: 0 1 auto; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #6f655c; font-size: 12px; }
+
+/* Action menus everywhere: folders, Home lists and the document header. */
+.folder-action-row { flex: 1; min-width: 0; }
+.folder-action-row > button:first-child { flex: 1; min-width: 0; }
+.folder-action-row .document-more { flex-basis: 24px; width: 24px; padding: 2px; }
+.folder-action-row .document-action-menu { top: 28px; }
+.document-confirm { margin: 6px 8px 8px; font-size: 12.5px; line-height: 1.45; color: var(--focus-ink, #2b2622); max-width: 230px; }
+.home-recent .document-action-row .document-more { flex-basis: 28px; width: 28px; }
+.reader-actions { flex: 1 1 auto; min-width: 0; align-items: center; }
+.reader-actions > .notes-reader-path { flex: 0 1 auto; min-width: 0; }
+.reader-actions .document-more { opacity: .7; flex-basis: 28px; width: 28px; }
+.reader-actions .document-action-menu { left: 0; right: auto; }
+
+/* Files: read-only preview beside the list. */
+.document-preview { flex: 1; min-height: 0; overflow: auto; background: var(--focus-panel, #fffdf9); }
+.document-preview-column { max-width: 760px; margin: 0 auto; padding: 28px 36px 48px; }
+.document-preview-context { margin: 0 0 6px; color: #6f655c; font-size: 12.5px; }
+.document-preview-title { margin: 0 0 10px; font-size: 28px; font-weight: 600; letter-spacing: -0.01em; color: var(--focus-ink, #2b2622); }
+.document-preview-chip { display: inline-flex; align-items: center; gap: 5px; margin: 0 0 14px; padding: 3px 9px; border-radius: 6px; background: #eef3fa; color: #1f5e99; font-size: 12px; font-weight: 500; }
+.document-preview-body { padding: 0; max-width: none; }
+.document-preview-hint { margin-top: 32px; color: #8a7f74; font-size: 12px; }
+.note-edit-button { height: 30px; padding: 0 14px; }
+.document-task-count { margin-left: 8px; padding: 1px 7px; border-radius: 9px; background: #eef3fa; color: #1f5e99; font-size: 11px; font-weight: 500; vertical-align: 1px; }
+.topbar-home-icon { background: var(--focus-accent, #5c3d22); }

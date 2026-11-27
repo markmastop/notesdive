@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, Plus, Search, Settings, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Home, Plus, Search, Settings, X } from "lucide-react";
 import type { Page, ViewContext } from "./navigation";
 import type { Project } from "./projects";
 import { ProjectIcon } from "./ProjectIcon";
@@ -89,7 +89,7 @@ export function TopBar({ logo, fullscreen = false, page, context, projects, allP
     <nav ref={tabsRef} className="topbar-tabs" aria-label="Main navigation">
       <div className={`topbar-tab${homeActive ? " active" : ""}`}>
         <button className="topbar-tab-name" aria-current={homeActive && page === "home" ? "page" : homeActive ? "true" : undefined} disabled={busy}
-          onClick={() => navigate("home", "all")}>Home</button>
+          onClick={() => navigate("home", "all")}><span className="topbar-tab-dot topbar-home-icon" aria-hidden="true"><Home size={12} /></span>Home</button>
         {homeActive && subs(homeSubs, "all")}
       </div>
       {projects.map((project) => {
