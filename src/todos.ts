@@ -218,3 +218,40 @@ export async function toggleTodo(
     note.content.slice(task.offset + 1);
   await api.save(folder, { ...note, content });
 }
+
+export type TodoMetadataChange = { due?: string; stage?: NonNullable<Todo["stage"]> };
+
+/** Sets Dataview-style fields on the first line of a task, replacing an existing value of the same field. */
+export function withTodoMetadata(line: string, change: TodoMetadataChange): string {
+  let next = line.replace(/\s+$/, "");
+  const trailing = line.slice(next.length);
+  for (const [key, value] of Object.entries(change) as [keyof TodoMetadataChange, string | undefined][]) {
+    if (!value) continue;
+    const field = `[${key}:: ${value}]`;
+    const inline = new RegExp(`\\[${key}::[^\\]\\r\\n]*\\]`, "i");
+    const legacy = key === "due" ? /(^|\s)due:\d{4}-\d{2}-\d{2}\b/i : null;
+    if (inline.test(next)) next = next.replace(inline, field);
+    else if (legacy && legacy.test(next)) next = next.replace(legacy, (_match, space: string) => `${space}${field}`);
+    else next = `${next} ${field}`;
+  }
+  return next + trailing;
+}
+
+export async function setTodoMetadata(
+  api: Pick<NotesApi, "read" | "save">,
+  folder: string,
+  task: Todo,
+  change: TodoMetadataChange,
+): Promise<void> {
+  if (task.readOnly) throw new Error("reMarkable tasks are read-only. Edit them on your tablet.");
+  const note = await api.read(folder, task.path);
+  if (note.revision !== task.revision)
+    throw new Error("This note changed. The task list has been refreshed; please try again.");
+  if (!parseTodos(note).some((t) => t.offset === task.offset && !t.checked))
+    throw new Error("This task moved. Refresh the task list and try again.");
+  const start = note.content.lastIndexOf("\n", task.offset) + 1;
+  const newline = note.content.indexOf("\n", task.offset);
+  const end = newline === -1 ? note.content.length : newline;
+  const content = note.content.slice(0, start) + withTodoMetadata(note.content.slice(start, end), change) + note.content.slice(end);
+  await api.save(folder, { ...note, content });
+}

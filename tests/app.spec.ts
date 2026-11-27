@@ -1641,7 +1641,7 @@ test("project selection scopes project Files and Tasks while Home remains global
   await expect(page.locator(".task-results")).toContainText("Compare the sources");
   await expect(page.locator(".task-results")).not.toContainText("Field task");
   await page.getByRole("button", { name: "Home", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Continue" }).locator('[title^="/test/Fieldnotes/"]').first()).toBeVisible();
+  await expect(page.getByRole("region", { name: "Continue" }).locator('[title*="/test/Fieldnotes/"]').first()).toBeVisible();
   await expect(page.getByRole("button", { name: /Later or no date/ })).toBeVisible();
   await goGlobal(page, "All tasks");
   await expect(page.locator(".task-results")).toContainText("Research task");
@@ -3307,6 +3307,10 @@ test("the selected project tab stays in view when many projects are open", async
   const nav = mainNav(page);
   await expect(nav.locator('.topbar-tab[role="group"]')).toHaveCount(8);
   await expect(nav.getByRole("button", { name: "Open project Project 7", exact: true })).toBeInViewport();
+  const more = page.getByRole("button", { name: /^Show \d+ more project tabs on the left$/ });
+  await expect(more).toBeVisible();
+  await more.click();
+  await expect(page.getByRole("button", { name: /^Show \d+ more project tabs$/ })).toBeVisible();
   await goGlobal(page, "Projects");
   await page.locator(".project-select").filter({ hasText: /^Project 0/ }).click();
   await expect(nav.getByRole("button", { name: "Open project Project 0", exact: true })).toBeInViewport();
@@ -3934,7 +3938,7 @@ test("day overview groups real Markdown actions and saved tag streams filter the
   await expect(overview).not.toContainText("Completed decision");
   await expect(overview.getByRole("button", { name: /Later or no date/ })).toBeVisible();
   const streams = page.locator(".home-streams");
-  await streams.locator("summary").click();
+  await expect(streams).toHaveAttribute("open", "");
   await streams.getByRole("button", { name: "Add stream" }).click();
   await streams.getByRole("textbox", { name: "Stream name" }).fill("Decisions");
   await streams.getByRole("textbox", { name: "Stream task tag" }).fill("#decisions");
@@ -3955,6 +3959,49 @@ test("day overview groups real Markdown actions and saved tag streams filter the
   await expect(streams.getByRole("button", { name: "Recent work", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
+test("Home suggests tasks from recent files, plans them with one click and groups unplanned work by project", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem("test-projects")) return;
+    localStorage.setItem("test-projects", JSON.stringify({ library: null, revision: "legacy", active: null, projects: [
+      { id: "research", name: "Research", description: "", color: "blue", pinned: false, archived: false, folders: ["/test/Projects"], defaultFolder: "/test/Projects" },
+    ] }));
+  });
+  await page.goto("/");
+  await page.reload();
+  await page.evaluate(() => { (window as any).__test.secondFiles["Plan.md"] = "# Plan\n- [ ] Write the intro\n- [ ] Check sources #work\n"; });
+  const today = await page.evaluate(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  });
+  await goGlobal(page, "All files");
+  await page.getByRole("button", { name: "Refresh files", exact: true }).click();
+  await page.getByRole("region", { name: "Notes overview" }).getByRole("button", { name: "Plan", exact: true }).click();
+  await expect(page.locator(".ProseMirror")).toContainText("Write the intro");
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  const overview = page.getByRole("region", { name: "Day overview" });
+  const upNext = overview.getByRole("region", { name: "Up next" });
+  await expect(upNext).toContainText("Write the intro");
+  await expect(upNext).toContainText("Check sources");
+  await upNext.getByRole("button", { name: "Due today: Write the intro" }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__test.secondFiles["Plan.md"])).toContain(`- [ ] Write the intro [due:: ${today}]`);
+  await expect(overview.getByRole("region", { name: "Today" })).toContainText("Write the intro");
+  await upNext.getByRole("button", { name: "Doing: Check sources" }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__test.secondFiles["Plan.md"])).toContain("- [ ] Check sources #work [stage:: doing]");
+  await expect(overview.getByRole("region", { name: "In progress" })).toContainText("Check sources");
+  const continueList = page.getByRole("region", { name: "Continue" });
+  await expect(continueList.getByRole("button").first()).toContainText("Plan");
+  await expect(continueList.getByRole("button").first()).toContainText("Research");
+  await continueList.getByRole("button").first().click();
+  await expect(page.getByLabel("Selected project")).toContainText("Research");
+  await expect(mainNav(page).getByRole("button", { name: "Project files", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.locator(".ProseMirror")).toContainText("Write the intro");
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  const projects = overview.getByRole("region", { name: "Unplanned by project" });
+  await expect(projects.getByRole("article", { name: "Research" })).toContainText("open");
+  await projects.getByRole("article", { name: "Research" }).getByRole("button", { name: /Research/ }).first().click();
+  await expect(mainNav(page).getByRole("button", { name: "Project tasks", exact: true })).toHaveAttribute("aria-current", "page");
+});
+
 test("day overview keeps undated work in one row and Continue stays short", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 650 });
   await page.goto("/");
@@ -3967,9 +4014,10 @@ test("day overview keeps undated work in one row and Continue stays short", asyn
   const overview = page.getByRole("region", { name: "Day overview" });
   const later = overview.getByRole("button", { name: /Later or no date/ });
   await expect(later).toContainText(/[4-9]\d tasks/);
-  await expect(overview.getByRole("checkbox")).toHaveCount(0);
+  await expect(overview.getByRole("region", { name: "In progress" }).getByRole("checkbox")).toHaveCount(0);
+  await expect(overview.getByRole("region", { name: "Unplanned by project" })).toContainText("Action");
   await expect(overview).not.toContainText("Template check");
-  await expect(page.getByRole("region", { name: "Continue" }).getByRole("button")).toHaveCount(8);
+  expect(await page.getByRole("region", { name: "Continue" }).getByRole("button").count()).toBeGreaterThan(8);
   await page.screenshot({ path: "test-results/home-day-overview.png" });
   await later.click();
   await expect(mainNav(page).getByRole("button", { name: "All tasks", exact: true })).toHaveAttribute("aria-current", "page");

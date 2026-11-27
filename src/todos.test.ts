@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { compareTodoUrgency, parseTodos, TodoIndex, toggleTodo } from "./todos";
+import { compareTodoUrgency, parseTodos, setTodoMetadata, TodoIndex, toggleTodo, withTodoMetadata } from "./todos";
 const note = (content: string) => ({
   path: "nested/Tasks.md",
   content,
@@ -155,4 +155,29 @@ it("invalidates Windows watcher paths independently of timestamps", async () => 
   await index.scan("C:\\Notes");
   await index.scan("C:\\Notes", false, ["C:\\Notes\\nested\\Tasks.md"]);
   expect(read).toHaveBeenCalledTimes(2);
+});
+
+describe("task metadata", () => {
+  it("adds, replaces and migrates fields on the task line only", () => {
+    expect(withTodoMetadata("- [ ] Draft", { due: "2026-11-27" })).toBe("- [ ] Draft [due:: 2026-11-27]");
+    expect(withTodoMetadata("- [ ] Draft [due:: 2026-01-01] #work", { due: "2026-11-27" })).toBe("- [ ] Draft [due:: 2026-11-27] #work");
+    expect(withTodoMetadata("- [ ] Draft due:2026-01-01 #work", { due: "2026-11-27" })).toBe("- [ ] Draft [due:: 2026-11-27] #work");
+    expect(withTodoMetadata("- [ ] Draft [stage:: todo]  ", { stage: "doing" })).toBe("- [ ] Draft [stage:: doing]  ");
+  });
+
+  it("writes only the selected task, keeping CRLF and other lines", async () => {
+    const source = note("# Plan\r\n- [ ] First\r\n- [ ] Second #work\r\n");
+    const second = parseTodos(source)[1];
+    const save = vi.fn().mockResolvedValue(source);
+    await setTodoMetadata({ read: vi.fn().mockResolvedValue(source), save }, "/notes", second, { stage: "doing" });
+    expect(save.mock.calls[0][1].content).toBe("# Plan\r\n- [ ] First\r\n- [ ] Second #work [stage:: doing]\r\n");
+    expect(parseTodos({ ...source, content: save.mock.calls[0][1].content })[1]).toMatchObject({ text: "Second", stage: "doing" });
+  });
+
+  it("refuses stale notes", async () => {
+    const source = note("- [ ] Only\n");
+    const task = parseTodos(source)[0];
+    await expect(setTodoMetadata({ read: vi.fn().mockResolvedValue({ ...source, revision: "other" }), save: vi.fn() }, "/notes", task, { due: "2026-11-27" }))
+      .rejects.toThrow("This note changed");
+  });
 });

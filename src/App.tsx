@@ -60,7 +60,7 @@ import { showLocalImages } from "./localImages";
 import brandMark from "../src-tauri/app-icon.svg?url";
 import { UpdateNotice } from "./UpdateNotice";
 
-import { toggleTodo, type Todo } from "./todos";
+import { setTodoMetadata, toggleTodo, type Todo, type TodoMetadataChange } from "./todos";
 import { TodosView } from "./WorkspaceViews";
 import { HomeView } from "./HomeView";
 import { rememberDocument, rememberProject, type HomeData } from "./home";
@@ -271,6 +271,33 @@ export default function App() {
     if (failure) throw failure;
     return ok;
   };
+  const scheduleProjectTask = async (task: ProjectTodo, change: TodoMetadataChange) => {
+    if (task.readOnly || task.folder.startsWith("remarkable:")) return false;
+    if (session.getSnapshot().folder?.path !== task.folder && !(await session.switchWorkspace(task.folder))) return false;
+    let failure: unknown;
+    const ok = await session.close(async () => {
+      try { await setTodoMetadata(api, task.folder, task, change); }
+      catch (error) { failure = error; }
+    });
+    await session.syncExternal();
+    projectScope.refresh();
+    navigationAll.refresh();
+    navigationProject.refresh();
+    if (failure) throw failure;
+    return ok;
+  };
+  /** Opens a document inside its project, so the project's tab, scope and Files view come along. */
+  const openInProject = (id: string, folder: string, path: string) => {
+    const location: ProjectLocation = { tab: "notes", folder: null, recent: false, query: "", focus: false, document: { folder, path }, remarkable: null };
+    try {
+      const key = locationKey(projects.library, id);
+      localStorage.setItem(key, JSON.stringify(location));
+      localStorage.setItem(`${key}:notes`, JSON.stringify(location));
+    } catch { /* Fall back to opening without the project. */ }
+    rememberDocument(folder, path);
+    void selectProject(id);
+  };
+  const [pendingProjectView, setPendingProjectView] = useState<{ id: string; page: Page } | null>(null);
   const browse = (
     folder: string | null = selectedFolder,
     recent = recentNotes,
@@ -312,6 +339,16 @@ export default function App() {
   const [omniboxOpen, setOmniboxOpen] = useState(false);
   const [whisper, setWhisper] = useState<TranscriptionStatus>({ working: false, recording: false, phase: "idle", percent: null, savedPath: null });
   const [toast, setToast] = useState("");
+  const [windowFullscreen, setWindowFullscreen] = useState(false);
+  useEffect(() => {
+    if (!desktop) return;
+    let stop: (() => void) | undefined, alive = true;
+    const appWindow = getCurrentWindow();
+    const update = () => void appWindow.isFullscreen().then((value) => { if (alive) setWindowFullscreen(value); }).catch(() => {});
+    update();
+    void appWindow.onResized(update).then((unlisten) => { if (alive) stop = unlisten; else unlisten(); }).catch(() => {});
+    return () => { alive = false; stop?.(); };
+  }, []);
   const lastSaved = useRef<string | null>(null);
   useEffect(() => {
     if (!whisper.savedPath || whisper.savedPath === lastSaved.current) return;
@@ -565,6 +602,12 @@ export default function App() {
       if (alive()) setLocationRequest(null);
     });
   }, [locationRequest, scopeKey, state.busy]);
+  useEffect(() => {
+    if (!pendingProjectView || activeProject?.id !== pendingProjectView.id || locationRequest || state.busy) return;
+    const next = pendingProjectView.page;
+    setPendingProjectView(null);
+    if (tab !== next) navigate(next, "project");
+  }, [pendingProjectView, activeProject?.id, locationRequest, state.busy, tab]);
   const locationScope = useRef(scopeKey);
   useEffect(() => {
     const sameScope = locationScope.current === scopeKey;
@@ -1201,7 +1244,7 @@ export default function App() {
     <DocumentActionContext.Provider value={documentAction}><div className="app-shell focus-shell">
       {trashedDocument && <div className="document-toast" role="status">Document moved to Trash <button onClick={() => void restoreDocument()}>Undo</button><button aria-label="Dismiss notification" onClick={() => setTrashedDocument(null)}>×</button></div>}
       {toast && !trashedDocument && <div className="document-toast" role="status">{toast}<button aria-label="Dismiss notification" onClick={() => setToast("")}>×</button></div>}
-      <TopBar logo={brandMark} page={tab} context={context} projects={projectTabs.projects} allProjects={projects.projects} activeId={selected?.id ?? null}
+      <TopBar logo={brandMark} fullscreen={windowFullscreen} page={tab} context={context} projects={projectTabs.projects} allProjects={projects.projects} activeId={selected?.id ?? null}
         busy={navigationBusy} scopeLabel={activeProject?.name ?? "Everywhere"}
         counts={{ ...globalBadges, projectNotes: projectBadges.notes, projectTodos: projectBadges.todos }}
         navigate={navigate}
@@ -1331,6 +1374,9 @@ export default function App() {
             loading={projectScope.loading}
             busy={state.busy || taskBusy || !desktop}
             showTasks={() => navigate("todos")}
+            showProjectTasks={(id) => { setPendingProjectView({ id, page: "todos" }); void selectProject(id); }}
+            schedule={scheduleProjectTask}
+            openInProject={openInProject}
             open={(folder, path, page) => void openProjectFile(folder, path, page).catch((error) => session.report(error))}
             toggle={toggleProjectTask}
           />
