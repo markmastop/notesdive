@@ -2,9 +2,8 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ArrowUpRight, Copy, FilePlus2, Link2, LoaderCircle, Search, Sparkles } from "lucide-react";
 import { desktop } from "./api";
+import { usageLabel, usageLevel, useWebUsage, webSearch, type WebResult, type WebSearch } from "./webSearch";
 
-type WebResult = { title: string; url: string; excerpt: string };
-type WebSearch = { answer: string | null; results: WebResult[] };
 
 const host = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 const openUrl = (url: string) => desktop ? invoke("open_web_link", { url }) : Promise.resolve(void window.open(url, "_blank", "noopener,noreferrer"));
@@ -28,6 +27,7 @@ export function WebSearchPanel({ request, noteName, append, saveLink, projectNam
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [settings, setSettings] = useState(false);
+  const usage = useWebUsage();
 
   useEffect(() => {
     if (!desktop) { setConnected(false); return; }
@@ -37,7 +37,7 @@ export function WebSearchPanel({ request, noteName, append, saveLink, projectNam
     const value = text.trim();
     if (!value || busy) return;
     setBusy(true); setError(""); setNotice("");
-    try { setData(await invoke<WebSearch>("web_search", { query: value })); setSearched(value); }
+    try { setData(await webSearch(value)); setSearched(value); }
     catch (reason) { setError(String(reason)); }
     finally { setBusy(false); }
   };
@@ -53,13 +53,13 @@ export function WebSearchPanel({ request, noteName, append, saveLink, projectNam
   };
   const saveKey = async () => {
     setBusy(true); setError("");
-    try { await invoke("web_search_save_key", { apiKey }); setApiKey(""); setConnected(true); setSettings(false); }
+    try { await invoke("web_search_save_key", { apiKey }); setApiKey(""); setConnected(true); setSettings(false); window.dispatchEvent(new Event("notesdive-web-key")); }
     catch (reason) { setError(String(reason)); }
     finally { setBusy(false); }
   };
   const removeKey = async () => {
     setBusy(true); setError("");
-    try { await invoke("web_search_remove_key"); setConnected(false); setData(null); }
+    try { await invoke("web_search_remove_key"); setConnected(false); setData(null); window.dispatchEvent(new Event("notesdive-web-key")); }
     catch (reason) { setError(String(reason)); }
     finally { setBusy(false); }
   };
@@ -91,6 +91,11 @@ export function WebSearchPanel({ request, noteName, append, saveLink, projectNam
       <button className="primary-button" disabled={busy || !query.trim()}>{busy ? <LoaderCircle size={13} className="spin" /> : "Search"}</button>
     </form>
     <p className="web-muted web-privacy">Only your search words go to Tavily. <button className="text-button" onClick={() => setSettings(true)}>Key settings</button></p>
+    {usage && <div className={`web-usage usage-${usageLevel(usage)}`} title="Counted on this computer. Your Tavily dashboard shows the exact balance.">
+      <meter min={0} max={usage.limit} value={Math.min(usage.count, usage.limit)} aria-label="Free Tavily searches used this month" />
+      <span>{usageLabel(usage)}</span>
+      {usageLevel(usage) === "over" && <span className="web-error">The free credits for this month are used up; Tavily may refuse or charge further searches.</span>}
+    </div>}
     {error && <p className="web-error" role="alert">{error}</p>}
     {notice && <p className="web-notice" role="status">{notice}</p>}
     {data && <>

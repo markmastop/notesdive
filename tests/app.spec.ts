@@ -207,9 +207,12 @@ test.beforeEach(async ({ page }) => {
           if (command === "web_search_connected") return !!localStorage.getItem("test-tavily-key");
           if (command === "web_search_save_key") { if (!String(args.apiKey).startsWith("tvly-")) throw "Enter a valid Tavily API key (it usually starts with tvly-)."; localStorage.setItem("test-tavily-key", "saved"); return; }
           if (command === "web_search_remove_key") { localStorage.removeItem("test-tavily-key"); return; }
+          if (command === "web_search_usage") return { month: "2026-11", count: Number(localStorage.getItem("test-tavily-count") ?? 0), limit: 1000 };
           if (command === "web_search") {
             (window as any).__test.webQueries = [...((window as any).__test.webQueries ?? []), args.query];
-            return { answer: `About ${args.query}.`, results: [
+            const count = Number(localStorage.getItem("test-tavily-count") ?? 0) + 1;
+            localStorage.setItem("test-tavily-count", String(count));
+            return { usage: { month: "2026-11", count, limit: 1000 }, answer: `About ${args.query}.`, results: [
               { title: "First source", url: "https://example.com/first", excerpt: "The first excerpt." },
               { title: "Second source", url: "https://example.org/second", excerpt: "The second excerpt." },
             ] };
@@ -4705,6 +4708,7 @@ test("the Web tab saves a Tavily key, searches and adds results to notes and pro
   await web.getByRole("button", { name: "Search", exact: true }).click();
   await expect(web).toContainText("About secure by design.");
   await expect(web.getByRole("list", { name: "Web results" }).getByRole("listitem")).toHaveCount(2);
+  await expect(web.locator(".web-usage")).toContainText("1 of 1,000 free searches used in November");
   expect(await page.evaluate(() => (window as any).__test.webQueries)).toEqual(["secure by design"]);
   await expect(web.getByRole("button", { name: "Add First source to the open note" })).toBeDisabled();
   await openSelectedProject(page);
@@ -5302,6 +5306,31 @@ test("local Qwen keeps failed questions and never falls back to a cloud model", 
   expect(await page.evaluate(() => (window as any).__test.research.requests)).toHaveLength(0);
 });
 
+
+test("local Qwen can search the web first and answers with numbered Tavily sources", async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem("test-local-qwen", "true"); localStorage.setItem("test-tavily-key", "saved"); });
+  await page.goto("/");
+  await page.evaluate(() => { (window as any).__test.research.installed = true; });
+  await toggleResearch(page);
+  const panel = page.getByRole("complementary", { name: "Research assistant" });
+  await panel.getByRole("button", { name: "General question", exact: true }).click();
+  const toggle = panel.getByRole("checkbox", { name: /Search the web first/ });
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await expect(panel.getByText("0/1000 this month")).toBeVisible();
+  await panel.getByLabel("Research question").fill("Latest NIS2 news");
+  await panel.getByLabel("Research question").press("Enter");
+  await expect(panel.locator(".research-turn")).toHaveCount(1);
+  expect(await page.evaluate(() => (window as any).__test.webQueries)).toEqual(["Latest NIS2 news"]);
+  const sent = await page.evaluate(() => (window as any).__test.research.localRequests[0]);
+  const content = sent.messages.at(-1).content as string;
+  expect(content).toContain("Latest NIS2 news");
+  expect(content).toContain("retrieved through Tavily");
+  expect(content).toContain("[1] First source");
+  expect(content).toContain("https://example.org/second");
+  await expect(panel.getByText("1/1000 this month")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("notesdive:research-web"))).toBe("true");
+});
 
 test("compact local assistant defaults to the selected document and isolates general questions", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("test-local-qwen", "true"));

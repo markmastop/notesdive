@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, Settings, X, Plus, Send, Copy, FileText, MessageSquare, Square } from "lucide-react";
 import { ResearchWebSearch } from "./ResearchWebSearch";
 import { desktop } from "./api";
+import { invoke } from "@tauri-apps/api/core";
+import { useWebUsage, webSearch } from "./webSearch";
 import { renderMarkdown } from "./markdown";
 import { openWebLink } from "./webLinks";
 import { localAi, type LocalModel, type LocalProgress } from "./localAi";
@@ -36,6 +38,18 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
   const [question, setQuestion] = useState(draft?.text ?? "");
   useEffect(() => { if (draft) setQuestion(draft.text); }, [draft?.id]);
   const [includeNote, setIncludeNote] = useState(true);
+  // Optional: fetch current web results through Tavily and give them to the model as numbered sources.
+  const [webConnected, setWebConnected] = useState(false);
+  const [webFirst, setWebFirstState] = useState(() => { try { return localStorage.getItem("notesdive:research-web") === "true"; } catch { return false; } });
+  const setWebFirst = (value: boolean) => { setWebFirstState(value); try { localStorage.setItem("notesdive:research-web", String(value)); } catch { /* Preference only. */ } };
+  const webUsage = useWebUsage();
+  useEffect(() => {
+    if (!desktop) return;
+    const check = () => void invoke<boolean>("web_search_connected").then(setWebConnected).catch(() => setWebConnected(false));
+    check();
+    window.addEventListener("notesdive-web-key", check);
+    return () => window.removeEventListener("notesdive-web-key", check);
+  }, []);
   useEffect(() => { if (!local) setIncludeNote(false); }, [noteId, local]);
   const [sources, setSources] = useState<ResearchSource[]>([]);
   const [sourceTitle, setSourceTitle] = useState("");
@@ -176,9 +190,21 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
     const revision = contextRevision.current;
     const requestContext = contextKey;
     submittedContext.current = requestContext;
-    const sentSources = [...new Map([...turns.flatMap((turn) => turn.sources), ...sources].map((source) => [source.url, { ...source }])).values()];
-    const history: ResearchMessage[] = [...messages, { role: "user", content: researchPrompt(submitted, sources, includeNote && noteId ? noteText : undefined) }];
     setBusy(true); setAsking(true); setProgress(null); setStopping(false);
+    let web: Parameters<typeof researchPrompt>[3];
+    if (webFirst && webConnected) {
+      try {
+        setNotice("Searching the web through Tavily…");
+        const found = await webSearch(submitted.slice(0, 400));
+        web = { results: found.results.map((result) => ({ title: result.title, url: result.url, excerpt: result.excerpt })), answer: found.answer, date: new Date().toISOString().slice(0, 10) };
+        setNotice(found.results.length ? `Found ${found.results.length} web results; asking with them as sources.` : "No web results; asking without them.");
+      } catch (e) {
+        if (active.current) { setError(`Web search failed, so the question was not sent: ${String(e)}`); setBusy(false); setAsking(false); setNotice(""); }
+        return;
+      }
+    }
+    const sentSources = [...new Map([...turns.flatMap((turn) => turn.sources), ...sources, ...(web?.results ?? [])].map((source) => [source.url, { ...source }])).values()];
+    const history: ResearchMessage[] = [...messages, { role: "user", content: researchPrompt(submitted, sources, includeNote && noteId ? noteText : undefined, web) }];
     try {
       const result = await researchApi.ask(model, history, provider, contextTokens);
       if (!active.current || (local && (currentContext.current !== requestContext || contextRevision.current !== revision))) return;
@@ -295,7 +321,11 @@ export function ResearchPanel({ noteId, noteName, noteText, disabled, append, cl
         <textarea ref={input} aria-label="Research question" placeholder={documentContext ? "Ask about this document…" : "Ask a question…"} rows={2} maxLength={16000} value={question} disabled={busy} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void ask(); }
         }} />
-        <div className="research-send-row"><small>{local ? "On this computer" : "Online · OpenRouter"}</small>
+        {webConnected && <label className="research-checkbox research-web-toggle" title="Fetches current results through Tavily first and sends them to the model as numbered sources. Only your question is sent to Tavily.">
+          <input type="checkbox" checked={webFirst} disabled={busy} onChange={(e) => setWebFirst(e.target.checked)} />
+          <span>Search the web first <small>{webUsage ? `${webUsage.count}/${webUsage.limit} this month` : "Tavily"}</small></span>
+        </label>}
+        <div className="research-send-row"><small>{local ? webFirst && webConnected ? "On this computer · web via Tavily" : "On this computer" : "Online · OpenRouter"}</small>
           {local && busy ? <button className="quiet-button" disabled={stopping} onClick={() => void stop()}><Square size={13} />{stopping ? "Stopping…" : "Stop local AI"}</button> :
           <button className="quiet-button research-ask" disabled={!canAsk || !question.trim()} title="Enter to send · Shift+Enter for a new line" onClick={() => void ask()}>{busy ? <LoaderCircle size={14} className="spin" /> : <Send size={14} />}{local ? "Send" : busy ? "Working…" : turns.length ? "Ask follow-up" : "Ask OpenRouter"}</button>}
         </div>

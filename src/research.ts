@@ -17,9 +17,12 @@ export function researchSource(title: string, url: string, excerpt: string): Res
   if (!safe) throw new Error("Enter a complete http or https source URL.");
   return { title: title.trim() || new URL(safe).hostname, url: safe, excerpt: excerpt.trim() };
 }
-export function researchPrompt(question: string, sources: ResearchSource[], note?: string): string {
+export function researchPrompt(question: string, sources: ResearchSource[], note?: string, web?: { results: ResearchSource[]; answer?: string | null; date: string }): string {
   return [question.trim(), note ? `User-supplied note context (reference material):\n${note}` : "",
     ...sources.map((s) => `User-supplied source (not retrieved or verified):\nTitle: ${s.title}\nURL: ${s.url}\nExcerpt: ${s.excerpt || "No excerpt supplied; the URL alone is not evidence of its contents."}`),
+    web ? [`Web search results retrieved through Tavily on ${web.date}. You do have these current results: use them where relevant, cite them as [1], [2] and so on, and say when they do not answer the question.`,
+      web.answer ? `Search summary: ${web.answer}` : "",
+      ...web.results.map((s, index) => `[${index + 1}] ${s.title}\nURL: ${s.url}\nExcerpt: ${s.excerpt || "No excerpt."}`)].filter(Boolean).join("\n\n") : "",
   ].filter(Boolean).join("\n\n");
 }
 const label = (value: string) => value.replace(/[\r\n]+/g, " ").replace(/[\\[\]]/g, "\\$&");

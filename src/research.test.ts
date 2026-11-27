@@ -32,3 +32,17 @@ describe("research provenance", () => {
     expect(researchSource("", "https://example.com", "").title).toBe("example.com");
   });
 });
+
+describe("research prompt with web results", () => {
+  it("numbers Tavily results, dates them and asks the model to cite them", () => {
+    const prompt = researchPrompt("What changed in NIS2?", [], undefined, {
+      date: "2026-11-27", answer: "A short summary.",
+      results: [{ title: "First", url: "https://example.com/1", excerpt: "One" }, { title: "Second", url: "https://example.org/2", excerpt: "" }],
+    });
+    expect(prompt).toContain("retrieved through Tavily on 2026-11-27");
+    expect(prompt).toContain("cite them as [1], [2]");
+    expect(prompt).toContain("Search summary: A short summary.");
+    expect(prompt).toContain("[1] First\nURL: https://example.com/1\nExcerpt: One");
+    expect(prompt).toContain("[2] Second\nURL: https://example.org/2\nExcerpt: No excerpt.");
+  });
+});

@@ -3,7 +3,58 @@
 //! so this works alongside local AI mode, which governs AI providers.
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
+use std::{sync::Mutex, time::Duration};
+use tauri::Manager;
+
+/// Tavily's free plan includes 1,000 credits a month; a basic search uses one.
+pub const MONTHLY_FREE: u32 = 1000;
+static USAGE_LOCK: Mutex<()> = Mutex::new(());
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Usage { month: String, count: u32, limit: u32 }
+
+fn current_month() -> String {
+    // Days since the Unix epoch to a civil year and month (proleptic Gregorian, UTC).
+    let days = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) / 86_400) as i64;
+    month_of(days)
+}
+
+fn month_of(days: i64) -> String {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}")
+}
+
+fn usage_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf> {
+    Ok(app.path().app_config_dir().map_err(|e| e.to_string())?.join("web-search-usage.json"))
+}
+
+fn read_usage(app: &tauri::AppHandle) -> Usage {
+    let month = current_month();
+    let saved: Option<Usage> = usage_path(app).ok().and_then(|path| std::fs::read(path).ok()).and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    match saved { Some(usage) if usage.month == month => Usage { limit: MONTHLY_FREE, ..usage }, _ => Usage { month, count: 0, limit: MONTHLY_FREE } }
+}
+
+fn record_search(app: &tauri::AppHandle) -> Usage {
+    let _guard = USAGE_LOCK.lock();
+    let mut usage = read_usage(app);
+    usage.count = usage.count.saturating_add(1);
+    if let Ok(path) = usage_path(app) {
+        if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+        if let Ok(bytes) = serde_json::to_vec(&usage) { let _ = std::fs::write(path, bytes); }
+    }
+    usage
+}
+
+#[tauri::command]
+pub fn web_search_usage(app: tauri::AppHandle) -> Usage { read_usage(&app) }
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -73,6 +124,7 @@ struct TavilyResponse {
 pub struct WebSearch {
     answer: Option<String>,
     results: Vec<WebResult>,
+    usage: Option<Usage>,
 }
 
 fn safe_url(url: &str) -> bool {
@@ -85,6 +137,7 @@ fn parse(body: &[u8]) -> Result<WebSearch> {
     let data: TavilyResponse = serde_json::from_slice(body).map_err(|_| "Tavily returned an unreadable response.")?;
     let clip = |text: String, limit: usize| if text.chars().count() > limit { text.chars().take(limit).collect::<String>() + "…" } else { text };
     Ok(WebSearch {
+        usage: None,
         answer: data.answer.map(|answer| clip(answer.trim().to_owned(), 2000)).filter(|answer| !answer.is_empty()),
         results: data.results.into_iter().filter(|item| safe_url(&item.url))
             .map(|item| WebResult { title: clip(item.title, 300), url: item.url, excerpt: clip(item.excerpt, 600) })
@@ -93,7 +146,7 @@ fn parse(body: &[u8]) -> Result<WebSearch> {
 }
 
 #[tauri::command]
-pub async fn web_search(query: String) -> Result<WebSearch> {
+pub async fn web_search(app: tauri::AppHandle, query: String) -> Result<WebSearch> {
     let query = query.trim();
     if query.is_empty() || query.chars().count() > 400 {
         return Err("Enter a search query of up to 400 characters.".into());
@@ -125,7 +178,9 @@ pub async fn web_search(query: String) -> Result<WebSearch> {
         }
         body.extend_from_slice(&chunk);
     }
-    parse(&body)
+    let mut result = parse(&body)?;
+    result.usage = Some(record_search(&app));
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -148,6 +203,14 @@ mod tests {
         assert_eq!(parsed.results.len(), 2);
         assert_eq!(parsed.results[0].excerpt.chars().count(), 601);
         assert_eq!(parsed.results[1].url, "http://example.org");
+    }
+
+    #[test]
+    fn counts_per_calendar_month() {
+        assert_eq!(month_of(0), "1970-01");
+        assert_eq!(month_of(20_784), "2026-11"); // 2026-11-27
+        assert_eq!(month_of(20_788), "2026-12"); // 2026-12-01
+        assert_eq!(month_of(20_819), "2027-01"); // 2027-01-01
     }
 
     #[test]
