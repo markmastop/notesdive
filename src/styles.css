@@ -3325,3 +3325,23 @@ button svg {
   .window-controls-space { flex-basis: 74px; }
   .topbar-drag { flex-basis: 8px; min-width: 8px; }
 }
+
+/* More room for project tabs: compact version button, narrower search trigger, project picker. */
+.app-topbar .update-trigger { padding: 0 6px; height: 28px; border-radius: 7px; color: #6f655c; }
+.app-topbar .update-trigger:hover, .app-topbar .update-trigger[aria-expanded="true"] { background: #e8e2d8; }
+.app-topbar .update-version { display: none; }
+.update-trigger-icon { display: none; }
+.app-topbar .update-trigger-icon { display: block; }
+.app-topbar .update-badge { font-size: 11.5px; }
+.app-topbar .omnibox-trigger { flex: 0 1 300px; min-width: 120px; }
+.project-picker { position: relative; flex: none; }
+.project-picker-panel { position: absolute; z-index: 45; top: 38px; left: 0; width: 300px; padding: 8px; border: 1px solid var(--focus-line); border-radius: 10px; background: var(--focus-panel); box-shadow: 0 12px 40px #2b262226; color: var(--focus-ink); font-size: 13px; }
+.project-picker-panel input { width: 100%; box-sizing: border-box; height: 32px; padding: 0 10px; border: 1px solid var(--focus-line); border-radius: 7px; background: var(--focus-bg); color: inherit; font: inherit; }
+.project-picker-panel ul { list-style: none; margin: 6px 0; padding: 0; max-height: 320px; overflow: auto; }
+.project-picker-panel li[role="option"] { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 8px; border-radius: 7px; cursor: pointer; }
+.project-picker-panel li[aria-selected="true"] { background: var(--focus-selected); }
+.project-picker-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-picker-open { display: flex; align-items: center; gap: 3px; color: #6f655c; font-size: 11.5px; }
+.project-picker-empty { padding: 8px; color: #6f655c; }
+.project-picker-manage { width: 100%; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; border: 0; border-top: 1px solid var(--focus-line-soft); border-radius: 0 0 6px 6px; background: transparent; color: #6b4a2b; font: inherit; font-size: 12.5px; cursor: pointer; }
+.project-picker-manage:hover { background: #f3eee6; }

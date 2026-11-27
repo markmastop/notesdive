@@ -3,6 +3,7 @@ import { Plus, Search, Settings, X } from "lucide-react";
 import type { Page, ViewContext } from "./navigation";
 import type { Project } from "./projects";
 import { ProjectIcon } from "./ProjectIcon";
+import { ProjectPicker } from "./ProjectPicker";
 
 type Badge = { count: number | null; partial: boolean };
 type Sub = { page: Page; label: string; name?: string; badge?: Badge };
@@ -13,12 +14,13 @@ const badgeTitle = (badge: Badge | undefined, label: string) => !badge ? label :
   : `${label}: ${badge.count}${badge.partial ? " or more; some sources are unavailable or not fully read." : ""}`;
 
 
-export function TopBar({ logo, page, context, projects, activeId, busy, scopeLabel, counts, navigate, selectProject, closeProject,
+export function TopBar({ logo, page, context, projects, allProjects, activeId, busy, scopeLabel, counts, navigate, selectProject, closeProject,
   openSearch, newNote, canNewNote, extras }: {
   logo: string;
   page: Page;
   context: ViewContext;
   projects: Project[];
+  allProjects: Project[];
   activeId: string | null;
   busy: boolean;
   scopeLabel: string;
@@ -78,8 +80,9 @@ export function TopBar({ logo, page, context, projects, activeId, busy, scopeLab
             onClick={() => closeProject(project.id)}><X size={12} /></button>
         </div>;
       })}
-      <button className="topbar-add" aria-label="Open another project" title="Projects" disabled={busy} onClick={() => navigate("projects", "all")}><Plus size={15} /></button>
     </nav>
+    <ProjectPicker projects={allProjects} openIds={projects.map((project) => project.id)} busy={busy}
+      select={selectProject} manage={() => navigate("projects", "all")} />
     <span className="topbar-drag" data-tauri-drag-region aria-hidden="true" />
     <button className="omnibox-trigger" onClick={openSearch} aria-label="Search, ask or do (⌘K)">
       <Search size={14} aria-hidden="true" />

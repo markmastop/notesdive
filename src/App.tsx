@@ -1201,7 +1201,7 @@ export default function App() {
     <DocumentActionContext.Provider value={documentAction}><div className="app-shell focus-shell">
       {trashedDocument && <div className="document-toast" role="status">Document moved to Trash <button onClick={() => void restoreDocument()}>Undo</button><button aria-label="Dismiss notification" onClick={() => setTrashedDocument(null)}>×</button></div>}
       {toast && !trashedDocument && <div className="document-toast" role="status">{toast}<button aria-label="Dismiss notification" onClick={() => setToast("")}>×</button></div>}
-      <TopBar logo={brandMark} page={tab} context={context} projects={projectTabs.projects} activeId={selected?.id ?? null}
+      <TopBar logo={brandMark} page={tab} context={context} projects={projectTabs.projects} allProjects={projects.projects} activeId={selected?.id ?? null}
         busy={navigationBusy} scopeLabel={activeProject?.name ?? "Everywhere"}
         counts={{ ...globalBadges, projectNotes: projectBadges.notes, projectTodos: projectBadges.todos }}
         navigate={navigate}

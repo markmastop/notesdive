@@ -3263,6 +3263,39 @@ test("project tabs stay with their library and archived projects leave the top b
 });
 
 
+test("the + button and ⌘P open a project picker that adds a tab without leaving the current view", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem("test-projects")) return;
+    const base = { description: "", pinned: false, archived: false };
+    localStorage.setItem("test-projects", JSON.stringify({ library: null, revision: "legacy", active: "field", projects: [
+      { ...base, id: "field", name: "Field work", color: "rose", folders: ["/test/Fieldnotes"], defaultFolder: "/test/Fieldnotes" },
+      { ...base, id: "research", name: "Research", color: "blue", folders: ["/test/Projects"], defaultFolder: "/test/Projects" },
+      { ...base, id: "old", name: "Old work", color: "sage", archived: true, folders: [], defaultFolder: null },
+    ] }));
+  });
+  await page.goto("/"); await page.reload();
+  const nav = mainNav(page);
+  await goGlobal(page, "Projects");
+  await page.getByRole("button", { name: "Open another project (⌘P)" }).click();
+  const picker = page.getByRole("dialog", { name: "Open a project" });
+  await expect(picker.getByRole("option")).toHaveCount(2);
+  await expect(picker).not.toContainText("Old work");
+  await picker.getByRole("combobox", { name: "Find a project" }).fill("res");
+  await expect(picker.getByRole("option")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(picker).toHaveCount(0);
+  await expect(page.getByLabel("Selected project")).toContainText("Research");
+  await expect(nav.locator('.topbar-tab[role="group"]')).toHaveCount(2);
+  await page.keyboard.press("ControlOrMeta+p");
+  await expect(picker.getByRole("option", { name: /Research/ })).toContainText("open");
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Open another project (⌘P)" })).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+p");
+  await picker.getByRole("button", { name: "Manage projects" }).click();
+  await expect(nav.getByRole("button", { name: "Projects", exact: true })).toHaveAttribute("aria-current", "page");
+});
+
 test("the selected project tab stays in view when many projects are open", async ({ page }) => {
   await page.addInitScript(() => {
     const projects = Array.from({ length: 8 }, (_, index) => ({ id: `project-${index}`, name: `Project ${index}`, description: "", color: "sage", pinned: false, archived: false, folders: [], defaultFolder: null }));

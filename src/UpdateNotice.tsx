@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ArrowUpRight, Download, RefreshCw, X } from "lucide-react";
+import { ArrowUpRight, Download, Info, RefreshCw, X } from "lucide-react";
 import { version } from "../package.json";
 import { desktop } from "./api";
 import { networkMode, useLocalMode } from "./networkMode";
@@ -109,7 +109,8 @@ export function UpdateNotice() {
         onClick={() => setExpanded((old) => !old)}
         title={`NotesDive ${version}${import.meta.env.DEV ? " — development build" : ""}`}
       >
-        <span>
+        <Info className="update-trigger-icon" size={15} aria-hidden="true" />
+        <span className="update-version">
           v{version}
           {import.meta.env.DEV ? " · dev" : ""}
         </span>
