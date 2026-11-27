@@ -133,6 +133,11 @@ export default function App() {
   const [requestedContext, setContext] = useState<ViewContext>("all");
   const selected = selectedProject(projects);
   const projectTabs = useProjectTabs(projects, projectsReady);
+  const projectBookmarksRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    projectBookmarksRef.current?.querySelector<HTMLElement>("[data-selected]")
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [selected?.id, projectTabs.projects.length]);
   const context = contextFor(tab, requestedContext, selected);
   const activeProject = context === "project" ? selected : undefined;
   const roots = allFolders(projects, workspaces, state.folder);
@@ -295,6 +300,7 @@ export default function App() {
   const closeResearch = () => { setResearchOpen(false); researchToggle.current?.focus(); };
   const [focusDocument, setFocusDocument] = useState(false);
   const [taskBusy, setTaskBusy] = useState(false);
+  const navigationBusy = state.busy || taskBusy || libraryEditing;
   const [taskError, setTaskError] = useState("");
   const navigate = (next: Page, nextContext: ViewContext = "all") => {
     if (libraryEditing) return;
@@ -1156,6 +1162,19 @@ export default function App() {
   return (
     <DocumentActionContext.Provider value={documentAction}><div className="app-shell">
       {trashedDocument && <div className="document-toast" role="status">Document moved to Trash <button onClick={() => void restoreDocument()}>Undo</button><button aria-label="Dismiss notification" onClick={() => setTrashedDocument(null)}>×</button></div>}
+      {projectTabs.projects.length > 0 && <div ref={projectBookmarksRef} className="project-bookmarks" role="group" aria-label="Project bookmarks">
+        {projectTabs.projects.map((project) => {
+          const active = activeProject?.id === project.id;
+          return <div key={project.id} className={`project-bookmark project-${project.color}${active ? "" : " inactive"}`}
+            data-selected={selected?.id === project.id ? "" : undefined} title={project.name}>
+            <ProjectIcon icon={project.icon} size={14} />
+            <button type="button" className="icon-button" aria-label={`Close project ${project.name}`}
+              disabled={navigationBusy} onClick={() => void closeProjectTab(project.id)}><X size={13} /></button>
+            <button type="button" className="project-bookmark-name" aria-label={`Open project ${project.name}`}
+              aria-pressed={active} disabled={navigationBusy} onClick={() => void selectProject(project.id)}>{project.name}</button>
+          </div>;
+        })}
+      </div>}
       <WorkspaceSidebar
         page={tab}
         activeProject={activeProject}
@@ -1163,7 +1182,7 @@ export default function App() {
         counts={activeProject ? projectBadges : globalBadges}
         projectCount={projects.projects.filter((project) => !project.archived).length}
         remarkableCount={{ count: allCloud.loading ? null : allCloud.entries.length, partial: !!allCloud.warnings.length }}
-        disabled={state.busy || taskBusy || libraryEditing}
+        disabled={navigationBusy}
         onNavigate={navigate}
         onSelectProject={selectProject}
         onCloseProject={closeProjectTab}

@@ -1,3 +1,66 @@
+.project-bookmarks {
+  flex: 0 0 28px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.project-bookmark {
+  flex: 0 0 186px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 2px;
+  border-left: 2px solid var(--project-color);
+  border-right: 1px solid color-mix(in srgb, var(--project-color) 20%, var(--border));
+  border-radius: 0 6px 6px 0;
+  color: var(--project-color);
+  background: color-mix(in srgb, var(--project-color) 20%, #fdfdfb);
+  box-shadow: inset -2px 0 var(--project-color);
+}
+
+.project-bookmark.inactive {
+  opacity: .7;
+  background: color-mix(in srgb, var(--project-color) 9%, #fdfdfb);
+  box-shadow: none;
+}
+.project-bookmark.inactive:hover,
+.project-bookmark.inactive:focus-within { opacity: 1; }
+.project-bookmark > svg { flex-shrink: 0; }
+.project-bookmark .icon-button {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  color: var(--project-color);
+}
+.project-bookmark .icon-button:hover {
+  background: color-mix(in srgb, var(--project-color) 14%, transparent);
+}
+.project-bookmark-name {
+  flex: 1;
+  width: 20px;
+  min-height: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  padding: 0;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .035em;
+}
+
+@media (max-height: 600px) {
+  .project-bookmark { flex-basis: 146px; }
+}
+
 .workspace-sidebar {
   --workspace-sidebar-width: 214px;
   --workspace-sidebar-selection: #e8e0ef;
@@ -12,6 +75,10 @@
 }
 
 .workspace-sidebar.is-collapsed { --workspace-sidebar-width: 56px; }
+
+.project-bookmarks + .workspace-sidebar:not(.is-collapsed) {
+  flex-basis: calc(var(--workspace-sidebar-width) - 28px);
+}
 
 .workspace-sidebar-inner {
   display: flex;

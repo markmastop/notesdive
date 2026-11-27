@@ -1247,9 +1247,11 @@ test("task conflicts preserve external edits and refresh the index", async ({
     exact: true,
   });
   await expect(task).toBeVisible();
-  // Simulate an external writer before the watcher has delivered its event.
-  await page.evaluate(() => {
-    (window as any).__test.files["Welcome.md"] = "- [ ] External replacement\n";
+  // Change the file at the click, before React handles it or a background scan sees it.
+  await task.evaluate((checkbox) => {
+    checkbox.addEventListener("click", () => {
+      (window as any).__test.files["Welcome.md"] = "- [ ] External replacement\n";
+    }, { once: true });
   });
   await task.click();
   await expect(page.getByRole("alert")).toContainText("This note changed");
@@ -3197,7 +3199,10 @@ test("the sidebar remembers collapse and keeps Files and Tasks when switching wo
   });
   await page.goto("/"); await page.reload();
   const tabs = projectPicker(page).getByRole("group", { name: "Open projects", exact: true, includeHidden: true });
+  const bookmarks = page.getByRole("group", { name: "Project bookmarks" });
   const nav = page.getByRole("navigation", { name: "Main navigation" });
+  await expect(bookmarks.getByRole("button", { name: "Open project Field work", exact: true })).toHaveCSS("writing-mode", "vertical-rl");
+  await expect(bookmarks).toHaveCSS("width", "28px");
   await openProjectPicker(page);
   await expect(tabs.getByRole("button", { name: "Open project Field work", exact: true })).toBeVisible();
   await nav.getByRole("button", { name: "Projects", exact: true }).click();
@@ -3205,7 +3210,7 @@ test("the sidebar remembers collapse and keeps Files and Tasks when switching wo
   await expect(tabs.locator(".workspace-sidebar-project")).toHaveCount(2);
   await nav.getByRole("button", { name: "Project files", exact: true }).click();
   await expect(nav.getByRole("button", { name: "Project files", exact: true })).toHaveAccessibleDescription("Project files: 4");
-  await chooseOpenProject(page, "Field work");
+  await bookmarks.getByRole("button", { name: "Open project Field work", exact: true }).click();
   await expect(nav.getByRole("button", { name: "Project files", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(nav.getByRole("button", { name: "Project files", exact: true })).toHaveAccessibleDescription("Project files: 3");
   await entireLibrary(page);
@@ -3227,16 +3232,18 @@ test("the sidebar remembers collapse and keeps Files and Tasks when switching wo
   await page.reload();
   await expect(nav.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
   await expect(tabs.locator(".workspace-sidebar-project")).toHaveCount(2);
+  await expect(bookmarks.locator(".project-bookmark")).toHaveCount(2);
   await chooseOpenProject(page, "Research");
   await expect(workspaceSwitcher(page)).toHaveAccessibleName(/Research/);
   await page.setViewportSize({ width: 760, height: 520 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: `test-results/multiple-project-tabs-${testInfo.project.name}.png` });
-  await closeOpenProject(page, "Research");
+  await bookmarks.getByRole("button", { name: "Close project Research", exact: true }).click();
   await expect(tabs.locator(".workspace-sidebar-project")).toHaveCount(1);
   await expect(workspaceSwitcher(page)).toHaveAccessibleName(/Field work/);
   await closeOpenProject(page, "Field work");
   await expect(tabs).toHaveCount(0);
+  await expect(bookmarks).toHaveCount(0);
   await page.reload();
   await expect(tabs).toHaveCount(0);
   await nav.getByRole("button", { name: "Home", exact: true }).click();
