@@ -62,3 +62,46 @@ export function readStreams(library: string | null): Stream[] {
 export function saveStreams(library: string | null, streams: Stream[]) {
   localStorage.setItem(storageKey(library), JSON.stringify(streams));
 }
+
+/** Checklists in template folders are examples, not work. */
+export function isTemplateTask(path: string) {
+  const normalized = path.replace(/\\/g, "/");
+  return /(^|\/)_templates\//i.test(normalized)
+    || /(^|\/)\.github\/(ISSUE_TEMPLATE\/|PULL_REQUEST_TEMPLATE)/i.test(normalized)
+    || /(^|\/)pull_request_template\.md$/i.test(normalized);
+}
+
+export type DayGroupId = "overdue" | "doing" | "today" | "upcoming";
+export type DayOverview = { groups: { id: DayGroupId; tasks: HomeTask[] }[]; later: HomeTask[] };
+
+function addDays(day: string, days: number) {
+  const [year, month, date] = day.split("-").map(Number);
+  return localToday(new Date(year, month - 1, date + days));
+}
+
+/**
+ * Groups open tasks for the Home day overview. Each task appears once:
+ * overdue first, then work in progress, then due or starting today, then the
+ * next seven days. Everything else is counted under "later".
+ */
+export function dayOverview(tasks: HomeTask[], today = localToday(), days = 7): DayOverview {
+  const horizon = addDays(today, days);
+  const buckets: Record<DayGroupId, HomeTask[]> = { overdue: [], doing: [], today: [], upcoming: [] };
+  const later: HomeTask[] = [];
+  for (const task of tasks) {
+    if (task.checked || isTemplateTask(task.path)) continue;
+    if (task.due && task.due < today) buckets.overdue.push(task);
+    else if (task.stage === "doing" || task.stage === "review" || task.stage === "blocked") buckets.doing.push(task);
+    else if (task.due === today || task.start === today || (task.start && task.start < today && !task.due)) buckets.today.push(task);
+    else if ((task.due && task.due <= horizon) || (task.start && task.start <= horizon)) buckets.upcoming.push(task);
+    else later.push(task);
+  }
+  const date = (task: HomeTask) => task.due ?? task.start ?? "9999-12-31";
+  const order = (list: HomeTask[]) => list.sort((a, b) => date(a).localeCompare(date(b)) || compareTodoUrgency(a, b));
+  const stage = (task: HomeTask) => task.stage === "doing" ? 0 : task.stage === "review" ? 1 : 2;
+  return {
+    groups: (["overdue", "doing", "today", "upcoming"] as const).map((id) => ({ id,
+      tasks: id === "doing" ? buckets.doing.sort((a, b) => stage(a) - stage(b) || date(a).localeCompare(date(b))) : order(buckets[id]) })),
+    later: focusTasks(later, today),
+  };
+}

@@ -298,7 +298,7 @@ export default function App() {
   };
   useEffect(() => { try { localStorage.setItem("notesdive:ai-dock-tab", dockTab); } catch { /* Layout preference only. */ } }, [dockTab]);
   const [researchStarted, setResearchStarted] = useState(dockOpen && dockTab === "research");
-  const [whisperStarted, setWhisperStarted] = useState(false);
+  const [whisperStarted, setWhisperStarted] = useState(dockOpen && dockTab === "whisper");
   const researchOpen = dockOpen && dockTab === "research";
   const transcriptionOpen = dockOpen && dockTab === "whisper";
   const showDock = (next: DockTab) => {
@@ -1320,20 +1320,11 @@ export default function App() {
             key={projects.library ?? "legacy"}
             config={{ ...projects, active: null }}
             cloud={allCloud}
-            folder={state.folder}
-            folders={workspaces}
             data={homeData}
             loading={projectScope.loading}
-            search={searchHome}
-            showTasks={() => navigate("todos")}
             busy={state.busy || taskBusy || !desktop}
-            selectProject={(id) => { void selectProject(id); }}
-            showProjects={() => navigate("projects")}
-            showSettings={() => navigate("settings")}
-            chooseFolder={() => void chooseWorkspace(true)}
-            showRemarkable={() => navigate("remarkable")}
+            showTasks={() => navigate("todos")}
             open={(folder, path, page) => void openProjectFile(folder, path, page).catch((error) => session.report(error))}
-            create={(folder) => void createProjectNote(folder).catch((error) => session.report(error))}
             toggle={toggleProjectTask}
           />
         ) : tab === "todos" ? (

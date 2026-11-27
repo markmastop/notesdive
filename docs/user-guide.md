@@ -72,26 +72,28 @@ Home is a compact dashboard for all active projects: recently opened documents, 
 
 Project views refresh on focus, manually, and every 15 seconds while the window is visible. Changes in the individually active folder also trigger the existing native watcher. Markdown scans build task summaries in memory; large projects and slow network volumes may take time, and folders without an active watcher are not updated instantly. Project scans stop when leaving the view. Voice notes, remote connections, and portable project export remain on the roadmap.
 
-## Home cockpit (0.16.0)
+## Home day overview (0.30.0)
 
-Home shows an attention strip for overdue, due-today and blocked open tasks,
-above **Streams**, **My focus** and **Continue working**. Focus ranks due/overdue actions first,
-then urgent, high-priority and in-progress actions. Attention buttons narrow the
-focus list. Task completion uses the existing conflict-safe Markdown writer;
-reMarkable tasks remain read-only and include only pages already read.
+Home opens with today's date and one status line: how many tasks are planned, whether
+anything is overdue, and a link to files or folders that could not be checked.
 
-Streams combine open actions with recently changed documents. **This week** uses
-local Monday-to-Sunday boundaries, task start/due dates and document modification
-times. Project streams filter both kinds of work. **Add stream** saves a named
-project and/or exact task-tag filter on this device, separately for each library.
-Tags currently filter tasks only; document content is not indexed for tags.
-Saved streams can be removed from their selected view. Home search also applies
-to stream results. Streams occupy the wide left column, focus actions the middle column, and recent
-documents and project shortcuts the right column. Streams have All, Documents
-and Actions filters and show each item with its type and project. The Home header and attention strip stay visible while each column scrolls
-independently. On smaller windows, streams stay on the left with focus and recent
-work stacked on the right; on narrow windows the three scroll areas stack with
-streams first. Scroll areas also support keyboard navigation. RSS remains future work.
+The left column groups open tasks, each task appearing once: **Overdue** (only shown
+when something is late), **In progress** (stage `doing`, `review` or `blocked`),
+**Today** (due or starting today) and **Next 7 days**. Each row has a checkbox, the
+task text, a chip that opens the file containing the task, the project and the date
+or status. Tasks without a date in the coming week are summarised as **Later or no
+date**, which opens All tasks. Checklists in `_templates/` folders and GitHub issue
+or pull request templates are not counted. Task completion uses the existing
+conflict-safe Markdown writer; reMarkable tasks remain read-only.
+
+The right column, **Continue**, lists recently opened files followed by recently
+changed ones. **Streams** sit collapsed below it. A stream combines open actions with
+recently changed documents; **This week** uses local Monday-to-Sunday boundaries and
+project streams filter both kinds of work. **+** saves a named project and/or exact
+task-tag filter on this device, separately for each library.
+
+Search, new notes and folder management moved to the top bar (⌘K, **+ Note**) and
+Settings.
 
 ## Marp presentations
 

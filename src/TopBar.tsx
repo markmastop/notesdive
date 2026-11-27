@@ -7,7 +7,6 @@ import { ProjectIcon } from "./ProjectIcon";
 type Sub = { page: Page; label: string; count?: number | null };
 
 const homeSubs: Sub[] = [
-  { page: "home", label: "Home" },
   { page: "projects", label: "Projects" },
   { page: "notes", label: "All files" },
   { page: "todos", label: "All tasks" },
@@ -50,8 +49,8 @@ export function TopBar({ logo, page, context, projects, activeId, busy, scopeLab
     </button>
     <nav className="topbar-tabs" aria-label="Projects">
       <div className={`topbar-tab${homeActive ? " active" : ""}`}>
-        <button className="topbar-tab-name" aria-current={homeActive ? "true" : undefined} disabled={busy}
-          onClick={() => navigate(homeActive ? page : "home", "all")}>Home</button>
+        <button className="topbar-tab-name" aria-current={homeActive && page === "home" ? "page" : homeActive ? "true" : undefined} disabled={busy}
+          onClick={() => navigate("home", "all")}>Home</button>
         {homeActive && subs(homeSubs, "all")}
       </div>
       {projects.map((project) => {

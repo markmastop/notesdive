@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { focusTasks, needsAttention, streamData, weekBounds } from "./cockpit";
+import { dayOverview, focusTasks, isTemplateTask, needsAttention, streamData, weekBounds } from "./cockpit";
 import type { HomeData, HomeTask } from "./home";
 
 const task = (text: string, fields: Partial<HomeTask> = {}): HomeTask => ({
@@ -47,5 +47,39 @@ describe("cockpit priorities and streams", () => {
     expect(stream.tasks.map((task) => task.text)).toEqual(["Match"]);
     expect(stream.entries).toEqual([]);
     expect(streamData(data, { projectId: "directie" }, now).entries).toHaveLength(1);
+  });
+});
+
+describe("day overview", () => {
+  it("skips template checklists", () => {
+    expect(isTemplateTask(".github/ISSUE_TEMPLATE/bug_report.md")).toBe(true);
+    expect(isTemplateTask("repo/.github/PULL_REQUEST_TEMPLATE.md")).toBe(true);
+    expect(isTemplateTask("_templates/Meeting.md")).toBe(true);
+    expect(isTemplateTask("Projects/templates-notes.md")).toBe(false);
+  });
+
+  it("places each open task in one group and leaves undated work for later", () => {
+    const tasks = [
+      task("Late", { due: "2026-10-06" }),
+      task("Late and doing", { due: "2026-10-01", stage: "doing" }),
+      task("Doing", { stage: "doing" }),
+      task("Blocked", { stage: "blocked", due: "2026-10-20" }),
+      task("Due today", { due: "2026-10-08" }),
+      task("Starts today", { start: "2026-10-08", due: "2026-10-30" }),
+      task("Next week", { due: "2026-10-12" }),
+      task("Far away", { due: "2026-11-30" }),
+      task("Undated"),
+      task("Done", { checked: true, due: "2026-10-06" }),
+      task("Template", { path: ".github/ISSUE_TEMPLATE/bug.md", stage: "doing" }),
+    ];
+    const overview = dayOverview(tasks, "2026-10-08");
+    const names = Object.fromEntries(overview.groups.map((group) => [group.id, group.tasks.map((item) => item.text)]));
+    expect(names).toEqual({
+      overdue: ["Late and doing", "Late"],
+      doing: ["Doing", "Blocked"],
+      today: ["Due today", "Starts today"],
+      upcoming: ["Next week"],
+    });
+    expect(overview.later.map((item) => item.text).sort()).toEqual(["Far away", "Undated"]);
   });
 });
