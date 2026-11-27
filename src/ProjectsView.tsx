@@ -262,16 +262,7 @@ export function ProjectsView({
       className="workspace-page projects-page"
       aria-label="Projects workspace"
     >
-      <div className="page-heading">
-        <h1>{title}</h1>
-        {!overviewOnly && <button
-          className="quiet-button"
-          onClick={newProject}
-          disabled={locked || !!draft || !config.library}
-        >
-          <Plus size={16} /> New project
-        </button>}
-      </div>
+      <h1 className="visually-hidden">{title}</h1>
       {(error || localData.error) && (
         <p className="notice" role="alert">
           {error || localData.error}
@@ -279,6 +270,9 @@ export function ProjectsView({
       )}
       <div className={`project-layout${overviewOnly ? " project-single" : ""}`}>
         {!overviewOnly && <aside className="project-list" aria-label="Your projects">
+          <button className="project-new" onClick={newProject} disabled={locked || !!draft || !config.library}>
+            <Plus size={15} /> New project
+          </button>
           <div className="task-filters">
             <button aria-pressed={!archived} onClick={() => setArchived(false)}>
               Active

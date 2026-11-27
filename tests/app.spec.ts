@@ -2080,7 +2080,9 @@ test("project cockpit puts the goal, cross-folder work and editable links togeth
   await expect(links.getByRole("status")).toHaveText("Copied Project board");
   expect(await page.evaluate(() => (window as any).__copiedLink)).toBe("https://board.example/project");
   const spacing = await page.locator(".projects-page").evaluate((el) => [getComputedStyle(el).paddingTop, getComputedStyle(el).paddingLeft]);
-  expect(spacing).toEqual(["16px", "32px"]);
+  expect(spacing[0]).toBe("24px");
+  expect(parseFloat(spacing[1])).toBeGreaterThanOrEqual(20);
+  expect(parseFloat(spacing[1])).toBeLessThanOrEqual(40);
   await page.screenshot({ path: `test-results/project-cockpit-${testInfo.project.name}.png` });
   await page.getByRole("textbox", { name: "Search project" }).fill("archive.example");
   await expect(links).toContainText("Research archive");

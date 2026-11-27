@@ -3411,3 +3411,52 @@ button svg {
 .document-task-count { margin-left: 8px; padding: 1px 7px; border-radius: 9px; background: #eef3fa; color: #1f5e99; font-size: 11px; font-weight: 500; vertical-align: 1px; }
 .topbar-home-icon { background: var(--focus-accent, #5c3d22); }
 .topbar-tab.active .topbar-tab-name[aria-current="page"] { background: var(--focus-selected); }
+
+/* Projects page in the focus style: compact list, quiet panels, segmented views. */
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.focus-shell .projects-page { padding: 24px clamp(20px, 3vw, 40px) 0; background: var(--focus-bg); color: var(--focus-ink); }
+.focus-shell .project-layout { grid-template-columns: 240px minmax(0, 1fr); gap: 28px; max-width: 1680px; margin: 0 auto; }
+.focus-shell .project-layout.project-single { grid-template-columns: minmax(0, 1fr); }
+.focus-shell .project-list { position: sticky; top: 0; align-self: start; max-height: calc(100dvh - 48px - 40px); overflow: auto; padding-bottom: 16px; }
+.focus-shell .project-new { width: 100%; height: 34px; display: flex; align-items: center; justify-content: center; gap: 6px; margin-bottom: 10px; border: 1px dashed var(--focus-line); border-radius: 8px; background: transparent; color: #6b4a2b; font: inherit; font-size: 13px; cursor: pointer; }
+.focus-shell .project-new:hover:not(:disabled) { background: #f3eee6; border-style: solid; }
+.focus-shell .project-new:disabled { opacity: .5; cursor: default; }
+.focus-shell :is(.project-list > .task-filters, .projects-page .task-filters[role="tablist"], .projects-page .stream-filters) { display: inline-flex; gap: 2px; padding: 3px; border-radius: 8px; background: #efe9e0; border: 0; }
+.focus-shell :is(.project-list > .task-filters, .projects-page .task-filters[role="tablist"], .projects-page .stream-filters) button { height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--focus-muted); font-size: 12.5px; box-shadow: none; }
+.focus-shell :is(.project-list > .task-filters, .projects-page .task-filters[role="tablist"], .projects-page .stream-filters) button[aria-pressed="true"] { background: var(--focus-panel); color: var(--focus-ink); font-weight: 500; box-shadow: 0 0 0 1px var(--focus-line); }
+.focus-shell .projects-page .task-filters .heading-count { background: transparent; color: #6f655c; font-size: 11px; padding: 0 0 0 4px; }
+.focus-shell .project-list > .task-filters { margin-bottom: 8px; }
+.focus-shell .project-card { margin: 0 0 2px; border: 0; border-radius: 8px; background: transparent; }
+.focus-shell .project-card.selected { background: var(--focus-selected); }
+.focus-shell .project-card:not(.selected):hover { background: #f3eee6; }
+.focus-shell .project-select { padding: 7px 10px; gap: 10px; }
+.focus-shell .project-select > svg { width: 16px; height: 16px; color: var(--project-color); }
+.focus-shell .project-select strong { font-size: 13.5px; font-weight: 500; color: var(--focus-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.focus-shell .project-select small { margin-top: 1px; font-size: 11.5px; color: #6f655c; }
+.focus-shell .project-heading { border-top: 0; padding-top: 0; align-items: center; }
+.focus-shell .project-heading h2 { font-size: 24px; font-weight: 600; letter-spacing: -0.01em; }
+.focus-shell .project-heading h2 svg { width: 20px; height: 20px; }
+.focus-shell .project-heading p { margin-top: 4px; font-size: 13px; color: var(--focus-muted); }
+.focus-shell .project-actions button { height: 32px; padding: 0 10px; border-color: var(--focus-line); border-radius: 7px; background: var(--focus-panel); color: var(--focus-ink); font-size: 12.5px; }
+.focus-shell .project-actions button:hover:not(:disabled) { background: #f3eee6; }
+.focus-shell .project-toolbar { margin: 14px 0 10px; gap: 6px; }
+.focus-shell .project-search { height: 34px; display: flex; align-items: center; gap: 8px; border-color: var(--focus-line); border-radius: 8px; background: var(--focus-panel); }
+.focus-shell .project-search input { padding: 0; font-size: 13px; background: transparent; }
+.focus-shell .project-detail > .todo-controls { margin-bottom: 12px; }
+.focus-shell .project-panel { border-color: var(--focus-line-soft); border-radius: 10px; background: var(--focus-panel); padding: 14px 16px; }
+.focus-shell .project-panel-heading h3, .focus-shell .project-detail h3 { font-size: 11.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--focus-muted); }
+.focus-shell .project-panel-heading h3 .heading-count { text-transform: none; letter-spacing: 0; font-size: 11.5px; background: transparent; color: #6f655c; padding: 0; }
+.focus-shell .project-panel-hint { font-size: 12px; color: #6f655c; margin: 4px 0 8px; }
+.focus-shell .project-panel :is(.recent-notes > button, .recent-notes > .document-action-row > button:first-child) { padding: 8px 6px; border-radius: 7px; }
+.focus-shell .project-panel :is(.recent-notes > button, .recent-notes > .document-action-row > button:first-child):hover { background: #f5f1ea; }
+.focus-shell .project-panel .recent-notes strong { font-size: 13.5px; font-weight: 500; color: var(--focus-ink); }
+.focus-shell .project-panel .recent-notes small { font-size: 11.5px; color: #6f655c; }
+.focus-shell .project-stream-list .stream-date { font-size: 11px; margin-bottom: 2px; color: #6f655c; }
+.focus-shell .project-tasks strong { font-size: 13.5px; font-weight: 500; }
+.focus-shell .project-tasks small { font-size: 11.5px; }
+.focus-shell .project-view-all { color: #6b4a2b; }
+@media (max-width: 900px) {
+  .focus-shell .project-layout { grid-template-columns: minmax(0, 1fr); }
+  .focus-shell .project-list { position: static; max-height: none; }
+}
+.focus-shell .project-pinned-heading { margin-top: 18px; font-size: 11.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--focus-muted); display: flex; align-items: center; gap: 6px; }
