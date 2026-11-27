@@ -372,6 +372,7 @@ export default function App() {
       setLocationRequest(null);
       setContext(contextFor(next, nextContext, selected));
       setTab(next);
+      if (next === "projects") setViewDocument(false);
       if (next === "notes") {
         setFocusDocument(false);
         setViewDocument(false);
@@ -1396,7 +1397,10 @@ export default function App() {
             transcriptionBusy={transcriptionBusy}
             transcribe={(folder, directory, label) => { setTranscriptDestination({ folder, directory, label }); setTranscriptSaveFolder({ folder, directory, label }); setTranscriptionOpen(true); }}
             addItem={addProjectItem}
-            toggle={toggleProjectTask} />
+            toggle={toggleProjectTask}
+            schedule={scheduleProjectTask}
+            openInFiles={context === "project" && selected ? (folder, path) => openInProject(selected.id, folder, path) : undefined}
+            showView={(page) => navigate(page, "project")} />
         ) : tab === "home" ? (
           <HomeView
             key={projects.library ?? "legacy"}

@@ -6,6 +6,8 @@ import { FolderBrowser } from "./DocumentsView";
 import { scopeResources } from "./projectScope";
 import { DocumentActions } from "./DocumentActions";
 import { DocumentIcon } from "./DocumentIcon";
+import { ProjectDashboard } from "./ProjectDashboard";
+import type { TodoMetadataChange } from "./todos";
 import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { compareTodoUrgency } from "./todos";
@@ -62,7 +64,13 @@ export function ProjectsView({
   openSettings,
   reader,
   selectedResource,
+  schedule,
+  openInFiles,
+  showView,
 }: {
+  schedule?: (task: ProjectTodo, change: TodoMetadataChange) => Promise<boolean>;
+  openInFiles?: (folder: string, path: string) => void;
+  showView?: (page: "notes" | "todos") => void;
   reader?: ReactNode;
   selectedResource?: string;
   title?: string;
@@ -125,6 +133,8 @@ export function ProjectsView({
   const [taskMode, setTaskMode] = useProjectPreference<"open" | "done" | "all">(locationScope, "taskMode", "open");
   const [sort, setSort] = useProjectPreference(locationScope, "sort", "modified");
   const [archived, setArchived] = useState(false);
+  // Overview shows the dashboard; typing a search shows matching documents, tasks and links instead.
+  const dashboard = filter === "all" && !query.trim() && !reader;
   const localData = useProjectScope(project, config.library ?? null, query);
   const { loading, refresh: refreshLocal } = localData;
   const cloudEntries = cloud.entries.filter((entry) => `${entry.name} ${entry.path} ${folderName(entry.folder)}`.toLowerCase().includes(query.toLowerCase().trim()));
@@ -242,8 +252,13 @@ export function ProjectsView({
   const selectedFolder = filter === "remarkable" ? rmFolder : fileFolder;
   const selectedRoot = selectedFolder ? treeScope?.rootFolders.get(selectedFolder.split("/")[0]) : undefined;
   const selectedPath = selectedFolder?.split("/").slice(1).join("/") ?? "";
-  const displayedEntries = (filter === "remarkable" ? cloudEntries : localData.entries).filter((entry) =>
-    !selectedFolder || (entry.folder === selectedRoot && entry.path.split("/").slice(0, -1).join("/") === selectedPath))
+  const scopeEntries = filter === "remarkable" ? cloudEntries : localData.entries;
+  const directEntries = scopeEntries.filter((entry) =>
+    !selectedFolder || (entry.folder === selectedRoot && entry.path.split("/").slice(0, -1).join("/") === selectedPath));
+  // A folder with only subfolders shows the files inside them instead of an empty list.
+  const displayedEntries = (selectedFolder && !directEntries.length
+    ? scopeEntries.filter((entry) => entry.folder === selectedRoot && (!selectedPath || entry.path.startsWith(`${selectedPath}/`)))
+    : directEntries)
     .sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) : b.modified - a.modified || a.path.localeCompare(b.path));
   const sourceModified = (folder: string, path: string) => [...localData.inventory, ...cloud.entries].find((entry) => entry.folder === folder && entry.path === path)?.modified ?? 0;
   const streamEntries = [
@@ -566,7 +581,7 @@ export function ProjectsView({
                 <button disabled={locked} onClick={() => setDraft({ ...project, folders: [...project.folders] })} title="Edit project goal">{project.description || "Add a project goal"}</button>
               </div>
               <div className="project-actions project-toolbar">
-                <label className="task-search project-search">
+                {<label className="task-search project-search">
                   <Search size={16} />
                   <input
                     aria-label="Search project"
@@ -574,7 +589,7 @@ export function ProjectsView({
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                   />
-                </label>
+                </label>}
                 <div className="project-quick-actions" role="group" aria-label="Create project items">
                   <button className="icon-button" title="New note in selected folder" aria-label="New project note" disabled={locked || !canCreateNote} onClick={createNote}><FilePlus2 size={17} /></button>
                   <button className="icon-button" title="Transcribe audio into selected folder" aria-label="Transcribe into selected folder" disabled={locked || transcriptionBusy || !canCreateNote || filter === "remarkable"} onClick={() => transcribe(noteFolder, notePrefix, `${folderLabel(noteFolder)}${notePrefix ? `/${notePrefix}` : ""}`)}><AudioLines size={17} /></button>
@@ -602,7 +617,7 @@ export function ProjectsView({
                   <RefreshCw size={15} /> Refresh
                 </button>
               </div>
-              <div className="todo-controls">
+              {<div className="todo-controls">
                 <div className="task-filters" role="tablist" aria-label="Project views">
                   {(["all", "files", "remarkable", "tasks", "links"] as const).map(
                     (value) => (
@@ -638,10 +653,10 @@ export function ProjectsView({
                 <span className="project-scope">
                   Across {project.folders.length + (project.remarkableFolders?.length ?? 0)} linked folders
                 </span>
-              </div>
+              </div>}
               {(loading || cloud.loading) && <p role="status">Checking project folders…</p>}
               {cloud.tasksLoading && <p role="status">Reading reMarkable checkbox tasks…</p>}
-              {data.warnings.length > 0 && (
+              {!dashboard && data.warnings.length > 0 && (
                 <details className="project-warnings">
                   <summary>
                     {data.warnings.length} folder or file warnings
@@ -669,6 +684,11 @@ export function ProjectsView({
                 <button disabled={locked || !itemText.trim() || !project.folders.includes(newFolder)}><Plus size={15} /> Add {adding}</button>
                 <button type="button" disabled={locked} onClick={() => setAdding(null)}>Cancel</button>
               </form>}
+              {dashboard ? <ProjectDashboard project={project} entries={[...localData.inventory, ...cloud.entries]} tasks={data.tasks} links={data.links}
+                pins={pins} unavailable={data.unavailable} warnings={data.warnings} folderLabel={folderLabel} loading={loading || cloud.loading} busy={locked}
+                openFile={(folder, path, page) => overviewOnly && openInFiles && !folder.startsWith("remarkable:") ? openInFiles(folder, path) : openInDocumentTab(folder, path, page)}
+                toggle={toggle} schedule={schedule ?? (async () => false)}
+                showFiles={() => showView?.("notes")} showTasks={() => showView?.("todos")} /> : <>
               <div className={`project-content-workspace ${reader ? "has-reader" : ""}`}>
               <div
                 className={`project-cockpit ${filter === "all" ? "overview" : ""}`}
@@ -955,7 +975,7 @@ export function ProjectsView({
                 </section>}
               </div>
               {reader && <aside className="project-document-pane" aria-label="Project document">{reader}</aside>}
-              </div>
+              </div></>}
               <details
                 className="project-sources"
                 key={`${project.id}:${data.unavailable.length}`}

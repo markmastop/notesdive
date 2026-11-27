@@ -1792,7 +1792,7 @@ test("Home finds work across project folders and completes a task", async ({ pag
 test("projects collect two roots, persist settings, and open the correct same-named note", async ({ page }) => {
   await page.goto("/");
   await createResearchProject(page);
-  await expect(page.getByRole("region", { name: "Project tasks" })).toContainText("Compare the sources");
+  await expect(page.getByRole("region", { name: "Where the work is" })).toContainText("Welcome");
   await page.getByRole("button", { name: "Pin project", exact: true }).click();
   await page.reload();
   await showProjects(page);
@@ -1817,6 +1817,7 @@ test("projects collect two roots, persist settings, and open the correct same-na
 test("project tasks write to their own root and archiving keeps files", async ({ page }) => {
   await page.goto("/");
   await createResearchProject(page);
+  await page.locator(".project-detail").getByRole("tab", { name: /^Tasks/ }).click();
   await page.getByRole("checkbox", { name: "Complete Compare the sources in Projects" }).click();
   await expect(page.getByRole("region", { name: "Project tasks" })).not.toContainText("Compare the sources");
   expect(await page.evaluate(() => (window as any).__test.secondFiles["Welcome.md"])).toContain("[x]");
@@ -2054,24 +2055,26 @@ test("project cockpit puts the goal, cross-folder work and editable links togeth
   });
   await createResearchProject(page);
   await expect(page.locator(".project-purpose")).toContainText("Notes and references from two folders.");
+  // Overview is a dashboard: numbers, today's work, recent files, where the work is, links and folders.
+  const glance = page.getByRole("group", { name: "Project at a glance" });
+  await expect(glance).toContainText("open tasks");
+  const work = page.getByRole("region", { name: "Where the work is" });
+  await expect(work).toContainText("Planning");
+  await expect(work).toContainText("2 open");
+  await expect(page.getByRole("region", { name: "Links" })).toContainText("Project board");
+  const recent = page.getByRole("region", { name: "Recently changed" });
+  await expect(recent.locator(".home-recent > li").first()).toContainText(/Recent 8|Planning|Links/);
+  const mainBox = (await recent.boundingBox())!;
+  expect((await work.boundingBox())!.x).toBeGreaterThan(mainBox.x + mainBox.width - 1);
+  await page.screenshot({ path: `test-results/project-documents-height-${testInfo.project.name}.png`, animations: "disabled" });
+  await page.locator(".project-detail").getByRole("tab", { name: /^Tasks/ }).click();
   const tasks = page.getByRole("region", { name: "Project tasks" });
-  const files = page.getByRole("region", { name: "Project files" });
-  const links = page.getByRole("region", { name: "Project links" });
   await expect(tasks).toContainText("Review the project brief");
   await expect(tasks).toContainText("Compare the sources");
+  await page.locator(".project-detail").getByRole("tab", { name: /^Links/ }).click();
+  const links = page.getByRole("region", { name: "Project links" });
   await expect(links).toContainText("Project board");
   await expect(page.locator(".project-sources")).not.toHaveAttribute("open", "");
-  const fileBox = (await files.boundingBox())!;
-  const taskBox = (await tasks.boundingBox())!;
-  expect(Math.abs(fileBox.y - taskBox.y)).toBeLessThan(2);
-  expect(taskBox.x).toBeGreaterThan(fileBox.x);
-  const linkBox = (await links.boundingBox())!;
-  expect(linkBox.x).toEqual(taskBox.x);
-  expect(linkBox.y).toBeLessThan(700);
-  await expect(files.getByRole("heading", { name: "Project stream" })).toBeVisible();
-  await expect(files.locator(".recent-notes > button, .recent-notes > .document-action-row > button:first-child").first()).toContainText("Recent 8.md");
-  await expect(files.locator(".recent-notes > button, .recent-notes > .document-action-row > button:first-child").nth(4)).toBeInViewport();
-  await page.screenshot({ path: `test-results/project-documents-height-${testInfo.project.name}.png`, animations: "disabled" });
   await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
     configurable: true,
     value: { writeText: async (text: string) => { (window as any).__copiedLink = text; } },
@@ -2571,7 +2574,7 @@ test("project links reMarkable folders and combines read-only cloud files and ty
   await expect(picker.getByRole("checkbox", { name: "Meetings", exact: true })).toHaveCount(0);
   await picker.getByRole("checkbox", { name: "Work", exact: true }).check();
   await page.getByRole("button", { name: "Save project", exact: true }).click();
-  await expect(project.getByRole("region", { name: "Project files" })).toContainText("reMarkable · Work");
+  await expect(project.getByRole("region", { name: "Linked folders" })).toContainText("reMarkable · Work");
   await expect(project.getByRole("complementary", { name: "Your projects" })).toHaveCount(0);
   await expect(project.getByRole("button", { name: "New project", exact: true })).toHaveCount(0);
   await project.getByRole("tab", { name: /^reMarkable/ }).click();
@@ -3487,6 +3490,7 @@ test("project toolbar creates todos and links in project index files and notes i
   await page.getByRole("button", { name: "New todo", exact: true }).click();
   await page.getByRole("textbox", { name: "Task", exact: true }).fill("Call the supplier");
   await page.getByRole("button", { name: "Add task", exact: true }).click();
+  await page.locator(".project-detail").getByRole("tab", { name: /^Tasks/ }).click();
   await expect(page.getByRole("checkbox", { name: "Complete Call the supplier in Fieldnotes" })).toBeVisible();
   expect(await page.evaluate(() => (window as any).__test.files["TODO.md"])).toContain("- [ ] Call the supplier");
   await page.getByRole("button", { name: "New todo", exact: true }).click();
@@ -3498,6 +3502,7 @@ test("project toolbar creates todos and links in project index files and notes i
   await page.getByRole("textbox", { name: "Link title", exact: true }).fill("Supplier [catalog]");
   await page.getByRole("textbox", { name: "Link URL", exact: true }).fill("https://example.com/catalog");
   await page.getByRole("button", { name: "Add link", exact: true }).click();
+  await page.locator(".project-detail").getByRole("tab", { name: /^Links/ }).click();
   await expect(page.getByRole("link", { name: /Supplier \[catalog\]/ })).toHaveAttribute("href", "https://example.com/catalog");
   expect(await page.evaluate(() => (window as any).__test.files["LINKS.md"])).toContain("https://example.com/catalog");
   await page.getByRole("button", { name: "New link", exact: true }).click();
@@ -4084,6 +4089,19 @@ test("Files opens a read-only preview; double-click or Edit opens the editor", a
   await page.screenshot({ path: "test-results/files-preview.png" });
 });
 
+test("a folder that only holds subfolders lists the files inside them", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { (window as any).__test.files["Nest/Inner/Only.md"] = "# Only"; });
+  await goGlobal(page, "All files");
+  await page.getByRole("button", { name: "Refresh files", exact: true }).click();
+  const folders = page.getByRole("navigation", { name: "File folders" });
+  await folders.getByRole("button", { name: "Toggle folder Fieldnotes", exact: true }).click();
+  await folders.getByRole("button", { name: "Folder Fieldnotes/Nest", exact: true }).click();
+  const files = page.getByRole("region", { name: "Notes overview" });
+  await expect(files).toContainText("No files directly in this folder");
+  await expect(files.getByRole("button", { name: "Only", exact: true })).toBeVisible();
+});
+
 test("folders can be renamed, moved to Trash with confirmation and restored", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => {
@@ -4148,9 +4166,12 @@ test("project workspace tabs browse trees and edit documents inline", async ({ p
   await page.getByRole("button", { name: "Choose reMarkable folders", exact: true }).click();
   await page.getByRole("group", { name: "Choose reMarkable project folders" }).getByRole("checkbox", { name: "Work", exact: true }).check();
   await page.getByRole("button", { name: "Save project", exact: true }).click();
-  await expect(workspace.getByRole("heading", { name: "Project stream" })).toBeVisible();
+  await expect(workspace.getByRole("region", { name: "Recently changed" })).toBeVisible();
   await workspace.getByRole("heading", { name: "Research project", exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: `test-results/project-workspace-overview-${testInfo.project.name}.png` });
+  // Searching the project shows its matching documents, tasks and links as a stream.
+  await workspace.getByRole("textbox", { name: "Search project" }).fill("Project draft");
+  await expect(workspace.getByRole("heading", { name: "Project stream" })).toBeVisible();
   await workspace.locator(".project-stream-list > button, .project-stream-list > .document-action-row > button:first-child").filter({ hasText: "Project draft.md" }).click();
   await expect(workspace.getByRole("tab", { name: /^Files/ })).toHaveAttribute("aria-selected", "true");
   const files = workspace.getByRole("region", { name: "Project files" });
@@ -4184,6 +4205,7 @@ test("project workspace tabs browse trees and edit documents inline", async ({ p
   await page.screenshot({ path: `test-results/project-workspace-files-${testInfo.project.name}.png` });
   await reader.getByRole("button", { name: "Back to notes", exact: true }).click();
   await workspace.getByRole("tab", { name: "Overview", exact: true }).click();
+  await workspace.getByRole("textbox", { name: "Search project" }).fill("Weekly notes");
   await workspace.locator(".project-stream-list > button, .project-stream-list > .document-action-row > button:first-child").filter({ hasText: "Meetings/Weekly notes" }).click();
   const cloud = workspace.getByRole("region", { name: "Project reMarkable documents" });
   await expect(cloud.getByRole("button", { name: "Folder reMarkable · Work/Meetings", exact: true })).toHaveAttribute("aria-current", "page");
@@ -4308,7 +4330,7 @@ test("project background scans keep the workspace still and task controls usable
   const workspace = page.getByRole("region", { name: "Projects workspace" });
   await expect(workspace.getByRole("heading", { name: "Quiet project", exact: true })).toBeVisible();
   await expect(page.getByText("Checking project folders…", { exact: true })).toHaveCount(0);
-  const stream = workspace.locator(".project-stream-list");
+  const stream = workspace.locator(".project-dashboard");
   const bounds = await stream.boundingBox();
   await page.evaluate(() => { (window as any).__test.scans.paused = true; });
   await page.clock.runFor(15050);

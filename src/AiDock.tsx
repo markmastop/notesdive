@@ -39,8 +39,8 @@ export function AiDock({ open, tab, setOpen, setTab, research, whisper, whisperS
       event.stopPropagation(); restoreFocus.current = true; setOpen(false);
     }}>
       <header className="ai-panel-tabs" role="tablist" aria-label="Local AI">
-        <button role="tab" aria-selected={tab === "research"} onClick={() => setTab("research")}>Research</button>
-        <button role="tab" aria-selected={tab === "whisper"} onClick={() => setTab("whisper")}>Whisper{whisperLabel && <span className="ai-tab-badge">{whisperLabel}</span>}</button>
+        <button role="tab" aria-selected={tab === "research"} onClick={() => setTab("research")}><Sparkles size={14} aria-hidden="true" />Research</button>
+        <button role="tab" aria-selected={tab === "whisper"} onClick={() => setTab("whisper")}><Mic size={14} aria-hidden="true" />Whisper{whisperLabel && <span className="ai-tab-badge">{whisperLabel}</span>}</button>
         <span className="ai-strip-spacer" />
         <button className="icon-button" aria-label="Collapse AI panel" title="Collapse" onClick={() => { restoreFocus.current = true; setOpen(false); }}><ChevronsRight size={16} /></button>
       </header>

@@ -197,18 +197,19 @@ export function DocumentsView({
   const hasCloud = entries.some((entry) => !!entry.remarkableId);
   const [limit, setLimit] = useState(60);
   const scroll = useRef<HTMLDivElement>(null);
-  const notes = useMemo(() => {
-    const filtered = entries.filter(
-      (entry) => (!selected || entry.path.slice(0, entry.path.lastIndexOf("/")) === selected)
-        && (origin === "all" || (origin === "remarkable") === !!entry.remarkableId),
-    );
+  const { notes, nested } = useMemo(() => {
+    const fromOrigin = entries.filter((entry) => origin === "all" || (origin === "remarkable") === !!entry.remarkableId);
+    const direct = fromOrigin.filter((entry) => !selected || entry.path.slice(0, entry.path.lastIndexOf("/")) === selected);
+    // A folder that only holds subfolders shows the files inside them instead of an empty list.
+    const nested = !!selected && !direct.length;
+    const filtered = nested ? fromOrigin.filter((entry) => entry.path.startsWith(`${selected}/`)) : direct;
     filtered.sort(
       (a, b) =>
         (recent || sort === "recent" ? b.modified - a.modified : 0) ||
         a.name.localeCompare(b.name) ||
         a.path.localeCompare(b.path),
     );
-    return recent ? filtered.slice(0, 50) : filtered;
+    return { notes: recent ? filtered.slice(0, 50) : filtered, nested };
   }, [entries, selected, recent, sort, origin]);
   useEffect(() => {
     setLimit(60);
@@ -265,6 +266,7 @@ export function DocumentsView({
           ? "Checking your files…"
           : `${notes.length} ${query ? "matching " : ""}supported files${!query && notes.length !== entries.length ? ` · ${entries.length} in total` : ""}`}
       </div>
+      {nested && notes.length > 0 && <p className="documents-nested-note">No files directly in this folder · showing {notes.length} from its subfolders</p>}
       {error && (
         <div className="list-warning" role="alert">
           {error}
