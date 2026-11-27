@@ -4631,8 +4631,17 @@ test("global research tab works on every screen and retains the conversation whe
   await page.screenshot({ path: "test-results/research-global-desktop.png", animations: "disabled" });
   await page.setViewportSize({ width: 760, height: 520 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await expectDockedResearch();
+  const compactWorkspace = (await workspace.boundingBox())!;
+  const compactPanel = (await panel.boundingBox())!;
+  const compactRail = (await page.locator(".research-rail").boundingBox())!;
+  expect(compactWorkspace.x + compactWorkspace.width).toBeCloseTo(compactRail.x, 0);
+  expect(compactPanel.x + compactPanel.width).toBeCloseTo(compactRail.x, 0);
+  expect(compactPanel.x).toBeGreaterThan(compactWorkspace.x);
+  expect(compactPanel.x).toBeLessThan(compactRail.x);
   await page.screenshot({ path: "test-results/research-global-compact.png", animations: "disabled" });
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expectDockedResearch();
+  await expect(panel.locator(".research-target")).toContainText("A quieter workspace.md");
 });
 
 
