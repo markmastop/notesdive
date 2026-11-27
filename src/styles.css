@@ -369,6 +369,44 @@ button svg {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.project-bookmark {
+  flex: 0 0 28px;
+  align-self: flex-start;
+  max-height: min(300px, calc(100% - 24px));
+  margin: 12px 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 2px;
+  border-left: 2px solid var(--project-color);
+  border-right: 1px solid color-mix(in srgb, var(--project-color) 20%, var(--border));
+  border-radius: 0 6px 6px 0;
+  color: var(--project-color);
+  background: color-mix(in srgb, var(--project-color) 9%, #fdfdfb);
+}
+.project-bookmark > svg { flex-shrink: 0; }
+.project-bookmark-name {
+  min-height: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.035em;
+}
+.project-bookmark .icon-button {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  color: var(--project-color);
+}
+.project-bookmark .icon-button:hover {
+  background: color-mix(in srgb, var(--project-color) 14%, transparent);
+}
 .dashboard-project[aria-current="true"] { background: var(--sage-soft, #f3eee8); }
 .topbar-actions {
   display: flex;
@@ -1127,6 +1165,61 @@ button svg {
   }
 }
 
+.navigation-rail {
+  width: 48px;
+  flex: 0 0 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 5px;
+  background: #f0ece8;
+  border-right: 1px solid var(--border);
+}
+.rail-logo {
+  display: grid;
+  place-items: center;
+  height: 34px;
+  margin-bottom: 16px;
+}
+.rail-button {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  color: #8f8881;
+}
+.rail-button:hover,
+.rail-button[aria-current="page"] {
+  background: #e7dfd6;
+  color: #5f4831;
+}
+.navigation-rail.project-navigation {
+  background: color-mix(in srgb, var(--project-color) 9%, #fdfdfb);
+  border-right-color: color-mix(in srgb, var(--project-color) 20%, var(--border));
+}
+.project-navigation .rail-button {
+  color: color-mix(in srgb, var(--project-color) 40%, var(--ink, #3b3733));
+}
+.project-navigation .rail-button:hover,
+.project-navigation .rail-button[aria-current="page"] {
+  background: color-mix(in srgb, var(--project-color) 22%, #fdfdfb);
+  color: color-mix(in srgb, var(--project-color) 70%, var(--ink, #3b3733));
+}
+.rail-dot {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.rail-folder {
+  margin-top: auto;
+}
 .sidebar {
   width: 220px;
   padding: 17px 10px 0;
@@ -2292,7 +2385,7 @@ button svg {
   .project-heading { flex-wrap: wrap; }
   .project-detail .todo-controls { flex-wrap: wrap; }
 }
-@media (max-width: 850px) {
+@media (max-width: 720px) {
   .project-layout { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -2345,7 +2438,7 @@ button svg {
   .project-cockpit.overview { grid-template-columns: minmax(0, 1fr); grid-template-areas: "documents" "tasks" "links"; }
   .project-scope { display: none; }
 }
-@media (max-width: 850px) {
+@media (max-width: 720px) {
   .projects-page { padding: 16px 20px 0; }
   .project-list { display: flex; flex-wrap: wrap; gap: 8px; }
   .project-list > .task-filters { width: 100%; }
@@ -2524,12 +2617,36 @@ button svg {
 .project-settings .remarkable-folder-options input { margin: 0; }
 .remarkable-folder-options label span { overflow-wrap: anywhere; }
 
+/* Global navigation stays available beside the selected project's own views. */
+.navigation-rail { gap: 4px; overflow-y: auto; }
+.navigation-rail .rail-logo { margin-bottom: 4px; }
+.rail-group { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.rail-group-label { font-size: 8px; line-height: 14px; letter-spacing: .03em; color: #7d766e; }
+.rail-project-group { margin-top: 3px; }
+.rail-all-group { margin-top: 0; }
+.rail-bottom { display: grid; justify-items: center; gap: 4px; margin-top: auto; padding-top: 5px; border-top: 1px solid var(--border); }
+.rail-memory { display: grid; gap: 5px; margin: 0; color: #67574a; font-size: 9px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.rail-memory > div { display: grid; justify-items: center; white-space: nowrap; }
+.rail-memory dt { color: #75685c; }
+.rail-memory dd { margin: 0; font-weight: 600; }
+.rail-memory abbr { text-decoration: none; }
+.rail-memory meter { appearance: none; display: block; width: 26px; height: 5px; margin-top: 2px; }
+.rail-memory meter::-webkit-meter-bar { background: #e3dbd2; border: 0; border-radius: 3px; }
+.rail-memory meter::-webkit-meter-optimum-value { background: #85543d; border-radius: 3px; }
+.rail-project-group .rail-group-label { color: var(--project-color); }
+.project-bookmark.inactive { opacity: .7; }
+.project-bookmark-name { padding: 0; text-align: left; }
 .scope-summary { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 20px; font-size: 11px; color: #766a5d; border-bottom: 1px solid var(--border); flex-shrink: 0; }
 .scope-summary > svg { flex-shrink: 0; }
 .scope-summary strong { color: var(--project-color, #3b3733); }
 .scope-summary .quiet-button { padding: 3px 6px; font-size: 11px; }
 .new-note-destination { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #7d766e; }
 .new-note-destination select { max-width: 160px; }
+@media (max-height: 650px) {
+  .navigation-rail { padding-top: 6px; padding-bottom: 6px; }
+  .navigation-rail .rail-button { height: 30px; }
+  .navigation-rail .rail-logo { height: 30px; }
+}
 @media (max-width: 900px) {
   .new-note-destination { max-width: 150px; }
   .new-note-destination select { max-width: 95px; }
@@ -2547,6 +2664,55 @@ button svg {
 .project-layout.project-single { grid-template-columns: minmax(0, 1fr); }
 .html-viewer { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 
+
+.rail-badge {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  min-width: 16px;
+  padding: 1px 3px;
+  border: 1px solid #fff;
+  border-radius: 9px;
+  background: var(--accent-ink);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 650;
+  line-height: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+.project-navigation .rail-badge, .rail-project-group .rail-badge {
+  background: color-mix(in srgb, var(--project-color) 55%, #393026);
+}
+
+.project-bookmarks {
+  flex: 0 0 28px;
+  width: 28px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.project-bookmarks .project-bookmark {
+  flex: 0 0 auto;
+  align-self: stretch;
+  margin: 0;
+  max-height: none;
+  height: 186px;
+  gap: 6px;
+}
+.project-bookmarks .project-bookmark-name { flex: 1; width: 20px; }
+.project-bookmarks .project-bookmark:not(.inactive) {
+  background: color-mix(in srgb, var(--project-color) 20%, #fdfdfb);
+  box-shadow: inset -2px 0 var(--project-color);
+}
+.project-bookmarks .project-bookmark.inactive:hover { opacity: 1; }
+@media (max-height: 600px) {
+  .project-bookmarks .project-bookmark { height: 146px; }
+}
 
 /* Separate tree action keeps sync reachable by keyboard without nested buttons. */
 .folder-choice-row { position: relative; }
