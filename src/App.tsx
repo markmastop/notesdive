@@ -1416,6 +1416,15 @@ export default function App() {
             showProjectTasks={(id) => { setPendingProjectView({ id, page: "todos" }); void selectProject(id); }}
             schedule={scheduleProjectTask}
             openInProject={openInProject}
+            warningActions={{
+              roots,
+              workspaceFolders: workspaces.map((folder) => folder.path),
+              projectFor: (folder) => projects.projects.find((project) => !project.archived && project.folders.includes(folder)),
+              removeFolder: (folder) => forgetWorkspace(folder),
+              fixProject: (id) => { setPendingProjectView({ id, page: "projects" }); void selectProject(id); },
+              refresh: refreshFiles,
+              notify: setToast,
+            }}
             open={(folder, path, page) => void openProjectFile(folder, path, page).catch((error) => session.report(error))}
             toggle={toggleProjectTask}
           />

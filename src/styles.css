@@ -3543,3 +3543,21 @@ button svg {
 .web-result-actions button:disabled { opacity: .5; cursor: default; }
 .web-ask { margin-top: 12px; }
 .ai-web { overflow: auto; }
+
+/* Grouped scan warnings */
+.home-warnings > div { width: min(620px, 80vw); max-height: 460px; }
+.scan-warnings { font-size: 12.5px; color: var(--focus-ink); }
+.scan-warnings-intro { margin: 0 0 8px; color: #6f655c; line-height: 1.5; }
+.scan-warnings > ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.scan-warning { display: flex; gap: 10px; padding: 10px; border: 1px solid var(--focus-line-soft); border-radius: 9px; background: var(--focus-bg); }
+.scan-warning > svg { flex: none; margin-top: 2px; color: #8a5a12; }
+.scan-missing > svg { color: #a3332b; }
+.scan-warning > div { min-width: 0; flex: 1; }
+.scan-warning strong { font-size: 13px; }
+.scan-warning p { margin: 3px 0; line-height: 1.45; }
+.scan-warning code { font-size: 11.5px; overflow-wrap: anywhere; }
+.scan-warning details summary { cursor: pointer; color: #6b4a2b; margin: 4px 0; }
+.scan-warning details ul, .scan-other { margin: 4px 0; padding-left: 16px; color: #6f655c; overflow-wrap: anywhere; }
+.scan-tip { color: #6f655c; }
+.scan-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.scan-warning .quiet-button { margin-top: 6px; height: 28px; font-size: 12px; }

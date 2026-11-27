@@ -438,7 +438,15 @@ test.beforeEach(async ({ page }) => {
                 })),
               warnings: [],
             };
-          if (command === "read_note" || command === "read_project_note" || command === "read_known_note") return read(path, root);
+          if (command === "read_note" || command === "read_project_note" || command === "read_known_note") {
+            if (((window as any).__test.cloudOnly ?? []).includes(`${root}/${path}`)) throw "This file is stored in the cloud. Download it in Finder to include its contents.";
+            return read(path, root);
+          }
+          if (command === "download_cloud_files") {
+            const wanted = (args.paths as unknown as string[]).map((item) => `${root}/${item}`);
+            (window as any).__test.cloudOnly = ((window as any).__test.cloudOnly ?? []).filter((item: string) => !wanted.includes(item));
+            return { downloaded: wanted.length, failed: [] };
+          }
           if (command === "save_clipboard_image") {
             if (failSave) throw "Disk is read-only";
             const imagePath = "image-test.png";
@@ -4044,6 +4052,36 @@ test("Home suggests tasks from recent files, plans them with one click and group
   await expect(projects.getByRole("article", { name: "Research" })).toContainText("open");
   await projects.getByRole("article", { name: "Research" }).getByRole("button", { name: /Research/ }).first().click();
   await expect(mainNav(page).getByRole("button", { name: "Project tasks", exact: true })).toHaveAttribute("aria-current", "page");
+});
+
+test("Home groups unchecked sources, downloads cloud-only notes on request and removes missing folders", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    const app = (window as any).__test;
+    app.files["Cloud/Taken.md"] = "# Taken\n- [ ] Hidden in the cloud\n";
+    app.files["Cloud/Lijst.md"] = "# Lijst\n- [ ] Also in the cloud\n";
+    app.cloudOnly = ["/test/Fieldnotes/Cloud/Taken.md", "/test/Fieldnotes/Cloud/Lijst.md"];
+  });
+  await page.reload();
+  await page.evaluate(() => {
+    const app = (window as any).__test;
+    app.files["Cloud/Taken.md"] = "# Taken\n- [ ] Hidden in the cloud\n";
+    app.files["Cloud/Lijst.md"] = "# Lijst\n- [ ] Also in the cloud\n";
+    app.cloudOnly = ["/test/Fieldnotes/Cloud/Taken.md", "/test/Fieldnotes/Cloud/Lijst.md"];
+  });
+  await goGlobal(page, "All files");
+  await page.getByRole("button", { name: "Refresh files", exact: true }).click();
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  const summary = page.locator(".home-warnings > summary");
+  await expect(summary).toHaveText("2 not checked");
+  await summary.click();
+  const warnings = page.locator(".scan-warnings");
+  await expect(warnings).toContainText("2 notes are stored in the cloud only");
+  await expect(warnings).toContainText("Nothing is changed or downloaded unless you choose an action.");
+  await warnings.getByRole("button", { name: "Download 2 files" }).click();
+  await expect(page.locator(".document-toast")).toContainText("2 of 2 files from Fieldnotes downloaded.");
+  expect(await page.evaluate(() => (window as any).__test.cloudOnly)).toEqual([]);
+  await expect(summary).toHaveCount(0);
 });
 
 test("day overview keeps undated work in one row and Continue stays short", async ({ page }) => {

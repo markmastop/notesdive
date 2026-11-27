@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { DocumentActions } from "./DocumentActions";
+import { ScanWarnings, groupWarnings, warningCount } from "./ScanWarnings";
 import { ArrowUpRight, CalendarDays, ChevronRight, CircleDot, Plus, Radio, Sun, X } from "lucide-react";
 import type { RemarkableScopeData } from "./useRemarkableScope";
 import { folderName, type ProjectTodo, type Projects } from "./projects";
@@ -30,7 +31,7 @@ const timeLabel = (time: number) => {
   return value.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 };
 
-export function HomeView({ config, cloud, data, loading, busy, open, openInProject, toggle, schedule, showTasks, showProjectTasks }: {
+export function HomeView({ config, cloud, data, loading, busy, open, openInProject, toggle, schedule, showTasks, showProjectTasks, warningActions }: {
   config: Projects;
   cloud: RemarkableScopeData;
   data: HomeData;
@@ -42,6 +43,7 @@ export function HomeView({ config, cloud, data, loading, busy, open, openInProje
   schedule: (task: ProjectTodo, change: TodoMetadataChange) => Promise<boolean>;
   showTasks: () => void;
   showProjectTasks: (id: string) => void;
+  warningActions: Omit<Parameters<typeof ScanWarnings>[0], "warnings">;
 }) {
   const scope = selectedProject(config);
   const library = config.library ?? null;
@@ -193,8 +195,8 @@ export function HomeView({ config, cloud, data, loading, busy, open, openInProje
           <p>
             {loading ? "Checking your work…" : <>{planned} planned · {overdue ? <span className="overdue">{overdue} overdue</span> : "nothing overdue"}</>}
             {scope && <> · {scope.name}</>}
-            {data.warnings.length > 0 && <> · <details className="home-warnings"><summary>{data.warnings.length} not checked</summary>
-              <div>{data.warnings.slice(0, 50).map((warning, index) => <p key={index}>{warning}</p>)}{data.warnings.length > 50 && <p>…and {data.warnings.length - 50} more</p>}</div>
+            {data.warnings.length > 0 && <> · <details className="home-warnings"><summary>{warningCount(groupWarnings(data.warnings, warningActions.roots))} not checked</summary>
+              <div><ScanWarnings warnings={data.warnings} {...warningActions} /></div>
             </details></>}
           </p>
         </header>

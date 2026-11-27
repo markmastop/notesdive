@@ -11,7 +11,7 @@ pub fn without_cloud_downloads<T>(action: impl FnOnce() -> T) -> T {
 pub fn read_error(error: io::Error) -> String {
     #[cfg(target_os = "macos")]
     if error.raw_os_error() == Some(macos::EDEADLK) {
-        return "This file is stored in the cloud. Download it in Finder to include its contents.".into();
+        return CLOUD_ONLY.into();
     }
     error.to_string()
 }
@@ -53,4 +53,33 @@ mod macos {
             unsafe { setiopolicy_np(MATERIALIZE_DATALESS_FILES, THREAD, self.0) };
         }
     }
+}
+
+pub const CLOUD_ONLY: &str = "This file is stored in the cloud. Download it in Finder to include its contents.";
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadReport {
+    downloaded: usize,
+    failed: Vec<String>,
+}
+
+/// Downloads cloud-only Markdown notes the user chose, by reading them with the default
+/// macOS policy so iCloud Drive or OneDrive materializes them. Paths stay inside the linked folder.
+#[tauri::command]
+pub async fn download_cloud_files(app: tauri::AppHandle, folder: String, paths: Vec<String>) -> Result<DownloadReport, String> {
+    if paths.len() > 1000 { return Err("Choose at most 1000 files at a time.".into()); }
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = crate::known_root(&app, &folder)?;
+        let mut report = DownloadReport { downloaded: 0, failed: vec![] };
+        for path in paths {
+            match crate::files::read(&root, &path) {
+                Ok(_) => report.downloaded += 1,
+                Err(error) => report.failed.push(format!("{path}: {error}")),
+            }
+        }
+        Ok(report)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
