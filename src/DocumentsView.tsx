@@ -8,6 +8,7 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  Pin,
   RefreshCw,
 } from "lucide-react";
 import type { Entry } from "./api";
@@ -172,8 +173,13 @@ export function DocumentsView({
   openMode,
   setOpenMode,
   taskCounts,
+  pins,
+  emptyMessage,
 }: {
   entries: Entry[];
+  /** Optional pinning, keyed by the scoped path. */
+  pins?: { pinned: (path: string) => boolean; toggle: (path: string) => void };
+  emptyMessage?: ReactNode;
   edit?: (path: string) => void;
   openMode?: "preview" | "edit";
   setOpenMode?: (mode: "preview" | "edit") => void;
@@ -311,7 +317,8 @@ export function DocumentsView({
               )}
             </span>
             <ArrowUpRight size={15} />
-          </button></DocumentActions>
+          </button>{pins && <button className="icon-button document-pin" aria-label={`${pins.pinned(note.path) ? "Unpin" : "Pin"} ${note.name}`}
+            aria-pressed={pins.pinned(note.path)} onClick={() => pins.toggle(note.path)}><Pin size={14} /></button>}</DocumentActions>
         ))}
         {notes.length > limit && (
           <button
@@ -321,7 +328,8 @@ export function DocumentsView({
             Show more files · {notes.length - limit} remaining
           </button>
         )}
-        {!loading && !error && notes.length === 0 && (
+        {!loading && !error && notes.length === 0 && emptyMessage}
+        {!loading && !error && notes.length === 0 && !emptyMessage && (
           <div className="page-empty">
             <FolderOpen size={30} />
             <h2>

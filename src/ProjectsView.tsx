@@ -2,7 +2,8 @@ import { useProjectPreference } from "./useProjectPreference";
 import { useProjectScope } from "./useProjectScope";
 import { recentDocuments } from "./home";
 import { ResizableFileBrowser } from "./ResizableFileBrowser";
-import { FolderBrowser } from "./DocumentsView";
+import { DocumentsView, FolderBrowser } from "./DocumentsView";
+import { folderSyncTargets } from "./folderSync";
 import { scopeResources } from "./projectScope";
 import { DocumentActions } from "./DocumentActions";
 import { DocumentIcon } from "./DocumentIcon";
@@ -67,7 +68,15 @@ export function ProjectsView({
   schedule,
   openInFiles,
   showView,
+  openMode,
+  setOpenMode,
+  edit,
+  syncControlFor,
 }: {
+  openMode?: "preview" | "edit";
+  setOpenMode?: (mode: "preview" | "edit") => void;
+  edit?: (folder: string, path: string) => void;
+  syncControlFor?: (project: Project, folder: string, path: string, label: string, openRequest?: { path: string; id: number; trigger: HTMLElement }, onHandled?: () => void) => ReactNode;
   schedule?: (task: ProjectTodo, change: TodoMetadataChange) => Promise<boolean>;
   openInFiles?: (folder: string, path: string) => void;
   showView?: (page: "notes" | "todos") => void;
@@ -131,7 +140,7 @@ export function ProjectsView({
   const [rmFolder, setRmFolder] = useProjectPreference<string | null>(locationScope, "rmFolder", null);
   const [streamFilter, setStreamFilter] = useProjectPreference<"all" | "files" | "remarkable" | "tasks" | "links">(locationScope, "streamFilter", "all");
   const [taskMode, setTaskMode] = useProjectPreference<"open" | "done" | "all">(locationScope, "taskMode", "open");
-  const [sort, setSort] = useProjectPreference(locationScope, "sort", "modified");
+  const [sort] = useProjectPreference(locationScope, "sort", "modified");
   const [archived, setArchived] = useState(false);
   // Overview shows the dashboard; typing a search shows matching documents, tasks and links instead.
   const dashboard = filter === "all" && !query.trim() && !reader;
@@ -220,7 +229,14 @@ export function ProjectsView({
       .toLowerCase()
       .includes(query.toLowerCase().trim()),
   );
-  const fileScope = project ? scopeResources(project, localData.inventory, [], [], new Map(project.folders.map((folder) => [folder, folderLabel(folder)])), localData.directories) : null;
+  const fileLabels = project ? new Map(project.folders.map((folder) => [folder, folderLabel(folder)])) : new Map<string, string>();
+  const fileScope = project ? scopeResources(project, localData.inventory, localData.tasks, [], fileLabels, localData.directories) : null;
+  // The Files and reMarkable tabs use the same list as the Files page, over the project's scoped paths.
+  const fileResults = project && query.trim() ? scopeResources(project, localData.entries, [], [], fileLabels) : fileScope;
+  const fileTaskCounts = new Map<string, number>();
+  for (const task of fileScope?.tasks ?? []) if (!task.checked) fileTaskCounts.set(task.path, (fileTaskCounts.get(task.path) ?? 0) + 1);
+  const syncTargets = project && fileScope ? folderSyncTargets(project, fileScope.rootFolders, fileScope.entries) : new Map<string, { folder: string; path: string; label: string }>();
+  const [treeSyncRequest, setTreeSyncRequest] = useState<{ path: string; id: number; trigger: HTMLElement } | null>(null);
   const noteRoot = fileFolder ? fileScope?.rootFolders.get(fileFolder.split("/")[0]) : undefined;
   const noteFolder = noteRoot ?? newFolder;
   const notePrefix = noteRoot ? fileFolder!.split("/").slice(1).join("/") : "";
@@ -233,6 +249,7 @@ export function ProjectsView({
     setAdding(kind); setItemText(""); setItemUrl("");
   };
   const rmScope = project ? scopeResources({ ...project, folders: [] }, cloud.entries, [], cloud.folders) : null;
+  const rmResults = project && query.trim() ? scopeResources({ ...project, folders: [] }, cloudEntries, [], cloud.folders) : rmScope;
   const openInDocumentTab = (folder: string, path: string, page?: number) => {
     const remarkable = folder.startsWith("remarkable:");
     const scope = remarkable ? rmScope : fileScope;
@@ -722,48 +739,44 @@ export function ProjectsView({
                     <p className="project-panel-hint">
                       {filter === "remarkable" ? "Read-only documents from this project’s linked reMarkable folders and their subfolders." : "Open a document to read or edit it."}
                     </p>
-                    <div className="project-file-controls"><span>{selectedFolder ?? (filter === "remarkable" ? "All notes" : "All files")}</span><select aria-label="Sort project files" value={sort} onChange={(event) => setSort(event.target.value)}><option value="modified">Last modified</option><option value="name">Name</option></select></div>
                     <ResizableFileBrowser>
                     <aside className="project-tree" aria-label="Project folder tree">
                       <div hidden={filter !== "files"}>{fileScope && <FolderBrowser expandedFolders={fileExpanded} onExpandedFolders={setFileExpanded} entries={fileScope.entries} roots={fileScope.folders} directories={fileScope.directories} selected={fileFolder} recent={false} busy={locked} select={setFileFolder}
+                        syncPaths={new Set(syncTargets.keys())} openSync={(path, trigger) => { setFileFolder(path); setTreeSyncRequest((previous) => ({ path, trigger, id: (previous?.id ?? 0) + 1 })); }}
                         folderTarget={(path) => { const [label, ...rest] = path.split("/"); const root = fileScope.rootFolders.get(label); return root && rest.length && root.startsWith("/") ? { folder: root, path: rest.join("/") } : undefined; }} />}</div>
                       <div hidden={filter !== "remarkable"}>{rmScope && <FolderBrowser expandedFolders={rmExpanded} onExpandedFolders={setRmExpanded} entries={rmScope.entries} roots={rmScope.folders} selected={rmFolder} recent={false} busy={locked} select={setRmFolder} />}</div>
                     </aside>
-                    <div className="recent-notes">
-                      {displayedEntries
-                        .slice(0, limit)
-                        .map((entry) => (
-                          <DocumentActions key={resourceKey(entry.folder, entry.path)} folder={entry.remarkableId ? undefined : entry.folder} path={entry.path} disabled={locked}><button
-                            disabled={locked}
-                            aria-current={selectedResource === resourceKey(entry.folder, entry.path) ? "true" : undefined}
-                            onClick={() => open(entry.folder, entry.path)}
-                          >
-                            <DocumentIcon path={entry.path} remarkable={!!entry.remarkableId} />
-                            <span
-                              title={`${displayFolder(entry.folder)} / ${entry.path}`}
-                            >
-                              <strong>{entry.name}</strong>
-                              <small>
-                                {folderLabel(entry.folder)} · {entry.path}
-                              </small>
-                              <small>{dateLabel(entry.modified)}</small>
-                              {entry.snippet && <small>{entry.snippet}</small>}
-                            </span>
-                          </button><button className="icon-button" aria-label={`${pins.includes(resourceKey(entry.folder, entry.path)) ? "Unpin" : "Pin"} ${entry.name}`} aria-pressed={pins.includes(resourceKey(entry.folder, entry.path))} onClick={() => pinResource(resourceKey(entry.folder, entry.path))}><Pin size={14} /></button></DocumentActions>
-                        ))}
-                    </div>
+                    {(() => {
+                      const results = filter === "remarkable" ? rmResults : fileResults;
+                      const source = (path: string) => results?.sources.get(path);
+                      const selectedPath = selectedResource ? [...(results?.sources ?? [])].find(([, item]) => resourceKey(item.folder, item.path) === selectedResource)?.[0] : undefined;
+                      const [label, ...rest] = (fileFolder ?? "").split("/");
+                      const target = fileFolder ? syncTargets.get(fileFolder) : undefined;
+                      const syncFolder = target?.folder ?? (fileFolder ? fileScope?.rootFolders.get(label) : undefined);
+                      const syncPath = target?.path ?? rest.join("/");
+                      const sync = filter === "files" && syncControlFor && fileFolder && syncFolder && project.folders.includes(syncFolder) && !query.trim()
+                        ? syncControlFor(project, syncFolder, syncPath, target?.label ?? fileFolder, treeSyncRequest?.path === fileFolder ? treeSyncRequest : undefined, () => setTreeSyncRequest(null)) : undefined;
+                      return <div className="project-file-list"><DocumentsView key={filter}
+                        entries={results?.entries ?? []} source={source}
+                        selected={filter === "remarkable" ? rmFolder : fileFolder} recent={false} query={query}
+                        selectedPath={selectedPath} busy={locked}
+                        loading={filter === "remarkable" ? cloud.loading : loading} error="" warnings={[]} hasFolder
+                        open={(path) => { const item = source(path); if (item) open(item.folder, item.path); }}
+                        edit={edit ? (path) => { const item = source(path); if (item) edit(item.folder, item.path); } : undefined}
+                        openMode={filter === "files" ? openMode : undefined} setOpenMode={filter === "files" ? setOpenMode : undefined}
+                        taskCounts={filter === "files" ? fileTaskCounts : undefined}
+                        pins={{
+                          pinned: (path) => { const item = source(path); return !!item && pins.includes(resourceKey(item.folder, item.path)); },
+                          toggle: (path) => { const item = source(path); if (item) pinResource(resourceKey(item.folder, item.path)); },
+                        }}
+                        syncControl={sync}
+                        choose={() => {}}
+                        emptyMessage={<div className="home-empty">
+                          <p>{filter === "remarkable" ? project.remarkableFolders?.length ? "No matching reMarkable documents in this project." : "No reMarkable folders linked to this project yet." : "No matching files in this project."}</p>
+                          {filter === "remarkable" && !project.remarkableFolders?.length && <button className="quiet-button" disabled={locked} onClick={() => setDraft({ ...project })}>Link reMarkable folders</button>}
+                        </div>} /></div>;
+                    })()}
                     </ResizableFileBrowser>
-                    {!(filter === "remarkable" ? cloud.loading : loading || cloud.loading) && !displayedEntries.length && (
-                      <div className="home-empty">
-                        <p>{filter === "remarkable" ? project.remarkableFolders?.length ? "No matching reMarkable documents in this project." : "No reMarkable folders linked to this project yet." : "No matching files in this project."}</p>
-                        {filter === "remarkable" && !project.remarkableFolders?.length && <button className="quiet-button" disabled={locked} onClick={() => setDraft({ ...project })}>Link reMarkable folders</button>}
-                      </div>
-                    )}
-                    {(filter === "files" || filter === "remarkable") && displayedEntries.length > limit && (
-                      <button onClick={() => setLimit((n) => n + 60)}>
-                        Show more files
-                      </button>
-                    )}
                   </section>
                 )}
                 {(filter === "all" || filter === "tasks") && (

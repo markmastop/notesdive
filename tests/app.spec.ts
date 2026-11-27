@@ -2604,9 +2604,9 @@ test("project links reMarkable folders and combines read-only cloud files and ty
   await expect(cloudDocuments).not.toContainText("Quick sheets");
   await expect(cloudDocuments).not.toContainText("Plan.md");
   await project.getByRole("textbox", { name: "Search project" }).fill("Meetings");
-  await expect(cloudDocuments.locator(".recent-notes .document-action-row")).toHaveCount(1);
+  await expect(cloudDocuments.locator(".document-rows .document-action-row")).toHaveCount(1);
   await project.getByRole("textbox", { name: "Search project" }).fill("");
-  await expect(cloudDocuments.locator(".recent-notes .document-action-row")).toHaveCount(2);
+  await expect(cloudDocuments.locator(".document-rows .document-action-row")).toHaveCount(2);
   await page.screenshot({ path: `test-results/project-remarkable-${testInfo.project.name}.png` });
   await cloudDocuments.getByRole("button").filter({ hasText: "Meetings/Weekly notes" }).click();
   await expect(page.getByRole("img", { name: "Notebook page 1", exact: true })).toBeVisible();
@@ -4227,18 +4227,18 @@ test("project workspace tabs browse trees and edit documents inline", async ({ p
   await expect(workspace.getByRole("tab", { name: /^Files/ })).toHaveAttribute("aria-selected", "true");
   const files = workspace.getByRole("region", { name: "Project files" });
   await expect(files.getByRole("button", { name: "Folder Fieldnotes/Ideas/Deep", exact: true })).toHaveAttribute("aria-current", "page");
-  await expect(files.locator(".recent-notes")).toContainText("Project draft.md");
-  await expect(files.locator(".recent-notes")).not.toContainText("Welcome.md");
+  await expect(files.locator(".document-rows")).toContainText("Project draft.md");
+  await expect(files.locator(".document-rows")).not.toContainText("Welcome.md");
   await files.getByRole("button", { name: "Folder Fieldnotes/Ideas", exact: true }).click();
-  await expect(files.locator(".recent-notes")).toContainText("A quieter workspace.md");
-  await expect(files.locator(".recent-notes")).not.toContainText("Project draft.md");
+  await expect(files.locator(".document-rows")).toContainText("A quieter workspace.md");
+  await expect(files.locator(".document-rows")).not.toContainText("Project draft.md");
   await files.getByRole("button", { name: "Folder Fieldnotes", exact: true }).click();
-  await expect(files.locator(".recent-notes")).toContainText("Welcome.md");
-  await expect(files.locator(".recent-notes")).not.toContainText("A quieter workspace.md");
-  await expect(files.locator(".recent-notes")).not.toContainText("Project draft.md");
+  await expect(files.locator(".document-rows")).toContainText("Welcome.md");
+  await expect(files.locator(".document-rows")).not.toContainText("A quieter workspace.md");
+  await expect(files.locator(".document-rows")).not.toContainText("Project draft.md");
   await files.getByRole("button", { name: "Folder Fieldnotes/Ideas/Deep", exact: true }).click();
   await files.getByRole("button", { name: "Pin Project draft.md", exact: true }).click();
-  await files.locator(".recent-notes .document-action-row > button:first-child").first().click();
+  await files.locator(".document-rows .document-action-row > button:first-child").first().click();
   const reader = workspace.getByRole("complementary", { name: "Project document" });
   await expect(reader.locator(".ProseMirror")).toContainText("Editable here.");
   await expect(workspace.getByRole("tab", { name: /^Files/ })).toHaveAttribute("aria-selected", "true");
@@ -4260,8 +4260,8 @@ test("project workspace tabs browse trees and edit documents inline", async ({ p
   await workspace.locator(".project-stream-list > button, .project-stream-list > .document-action-row > button:first-child").filter({ hasText: "Meetings/Weekly notes" }).click();
   const cloud = workspace.getByRole("region", { name: "Project reMarkable documents" });
   await expect(cloud.getByRole("button", { name: "Folder reMarkable · Work/Meetings", exact: true })).toHaveAttribute("aria-current", "page");
-  await expect(cloud.locator(".recent-notes .document-action-row")).toHaveCount(1);
-  await cloud.locator(".recent-notes .document-action-row > button:first-child").click();
+  await expect(cloud.locator(".document-rows .document-action-row")).toHaveCount(1);
+  await cloud.locator(".document-rows .document-action-row > button:first-child").click();
   await expect(reader.getByRole("img", { name: "Notebook page 1", exact: true })).toBeVisible();
   await expect(reader.locator(".notes-reader-header").getByRole("button", { name: "Export PDF", exact: true })).toBeVisible();
   await expect(workspace.getByRole("tab", { name: /^reMarkable/ })).toHaveAttribute("aria-selected", "true");
@@ -4310,7 +4310,7 @@ test("project trees discover and remove empty subfolders without restarting", as
   await expect(empty.locator("b")).toHaveText("0");
   await files.getByRole("button", { name: "Toggle folder Fieldnotes/Empty", exact: true }).click();
   await files.getByRole("button", { name: "Folder Fieldnotes/Empty/Nested", exact: true }).click();
-  await expect(files.locator(".recent-notes .document-action-row")).toHaveCount(0);
+  await expect(files.locator(".document-rows .document-action-row")).toHaveCount(0);
   await page.evaluate(() => { (window as any).__test.directories["/test/Fieldnotes"] = ["Renamed"]; });
   await page.clock.runFor(15050);
   await expect(empty).toHaveCount(0);
@@ -4607,7 +4607,7 @@ test("each project resumes its own view, folder and document across switches and
   const files = workspace.getByRole("region", { name: "Project files" });
   await files.getByRole("button", { name: "Folder Fieldnotes", exact: true }).click();
   await files.getByRole("button", { name: "Folder Fieldnotes/Ideas", exact: true }).click();
-  await files.locator(".recent-notes .document-action-row > button:first-child").filter({ hasText: "A quieter workspace" }).click();
+  await files.locator(".document-rows .document-action-row > button:first-child").filter({ hasText: "A quieter workspace" }).click();
   await expect(workspace.locator(".ProseMirror")).toContainText("Less noise.");
   await workspace.locator(".ProseMirror").fill("Remember this project draft.");
   // Switching must flush the edit before restoring another project's location.
@@ -4668,7 +4668,7 @@ test("workspace panels align in height and all screens fit desktop and compact w
     await page.screenshot({ path: `test-results/layout-project-settings-${size.width}-${testInfo.project.name}.png` });
     await workspace.getByRole("button", { name: "Cancel", exact: true }).click();
     await workspace.getByRole("tab", { name: /^Files/ }).click();
-    await workspace.getByRole("region", { name: "Project files", exact: true }).locator(".recent-notes .document-action-row > button:first-child").filter({ hasText: "Welcome.md" }).click();
+    await workspace.getByRole("region", { name: "Project files", exact: true }).locator(".document-rows .document-action-row > button:first-child").filter({ hasText: "Welcome.md" }).click();
     await expect(workspace.locator(".ProseMirror")).toContainText("A little room to think");
     for (const name of [/^Files/, /^reMarkable/, /^Tasks/, /^Links/, /^Overview/]) {
       await workspace.getByRole("tab", { name }).click();

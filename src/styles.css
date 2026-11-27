@@ -3567,3 +3567,12 @@ button svg {
 .web-usage.usage-over span:first-of-type { color: #a3332b; }
 .research-web-toggle { margin: 4px 0 6px !important; font-size: 12.5px; }
 .research-web-toggle small { display: inline !important; margin-left: 6px; color: #6f655c; font-variant-numeric: tabular-nums; }
+
+/* Project Files tab: the shared file list inside the project panel. */
+.project-file-list { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.project-file-list .documents-view { flex: 1; min-width: 0; border: 0; padding: 0 0 0 12px; background: transparent; }
+.project-file-list .documents-list-heading > div:first-child { display: none; }
+.project-file-list .documents-list-heading { justify-content: flex-end; }
+.document-pin { flex: 0 0 28px; width: 28px; opacity: .55; }
+.document-pin[aria-pressed="true"] { opacity: 1; color: #6b4a2b; }
+.document-action-row:hover .document-pin { opacity: 1; }

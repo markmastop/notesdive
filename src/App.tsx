@@ -70,7 +70,7 @@ import { rememberDocument, rememberProject, type HomeData } from "./home";
 import { LibrarySettings } from "./LibrarySettings";
 import { libraryApi, emptyLibraries, type Libraries } from "./libraries";
 import { ProjectsView } from "./ProjectsView";
-import { projectApi, type Projects, type ProjectTodo, type ProjectEntry } from "./projects";
+import { projectApi, type Project, type Projects, type ProjectTodo, type ProjectEntry } from "./projects";
 import { allFolders, allWorkProject, contextFor, pageTitle, type Page, type ViewContext } from "./navigation";
 import { scopeResources, selectedProject } from "./projectScope";
 import { useProjectScope } from "./useProjectScope";
@@ -942,6 +942,31 @@ export default function App() {
     loading: projectScope.loading, cloudLoading: remarkableScope.loading || remarkableScope.tasksLoading, error: projectScope.error,
   };
 
+  /** reMarkable folder sync for a project folder, shared by the Files page and the project Files tab. */
+  const folderSyncControl = (project: Project, folder: string, path: string, label: string, openRequest?: { path: string; id: number; trigger: HTMLElement }, onOpenRequestHandled = () => setTreeSyncRequest(null)) => <FolderSyncControl
+    key={`${project.id}:${folder}:${path}`} project={project} folder={folder}
+    path={path} label={label} disabled={state.busy || !desktop}
+    openRequest={openRequest}
+    onOpenRequestHandled={onOpenRequestHandled}
+    run={async (link) => {
+      let result: Awaited<ReturnType<typeof runFolderSync>> | undefined;
+      const ok = await session.close(async () => {
+        try {
+          result = await runFolderSync(project.id, link.id, projects.library ?? null);
+          setProjects(result.context);
+          setRefresh(value => value + 1);
+          window.dispatchEvent(new Event("notesdive-remarkable-changed"));
+        } finally { await reloadProjects(); }
+      });
+      if (!ok || !result) throw new Error(session.getSnapshot().error || "Save or close your open note before synchronising.");
+      return result;
+    }}
+    save={async (link) => {
+      const remarkableSync = [...(project.remarkableSync ?? []).filter((current) => current.id !== link.id), link];
+      const ok = await saveProjects({ ...projects, projects: projects.projects.map((candidate) =>
+        candidate.id === project.id ? { ...candidate, remarkableSync } : candidate) });
+      if (!ok) throw new Error(session.getSnapshot().error || "Could not save sync setup. Resolve the open note first.");
+    }} />;
   const exportDocument = async (orientation?: PdfOrientation, format: "pdf" | "docx" | "pptx" = "pdf") => {
     if (documentExport.current && !documentExport.current.signal.aborted) return;
     const controller = new AbortController();
@@ -1402,6 +1427,10 @@ export default function App() {
             addItem={addProjectItem}
             toggle={toggleProjectTask}
             schedule={scheduleProjectTask}
+            openMode={openMode}
+            setOpenMode={setOpenMode}
+            edit={(folder, path) => { editNext.current = true; void openProjectFile(folder, path, undefined, true).catch((error) => session.report(error)); }}
+            syncControlFor={folderSyncControl}
             openInFiles={context === "project" && selected ? (folder, path) => openInProject(selected.id, folder, path) : undefined}
             showView={(page) => navigate(page, "project")} />
         ) : tab === "home" ? (
@@ -1590,30 +1619,9 @@ export default function App() {
                 open={openScoped}
                 choose={() => void chooseWorkspace()}
                 syncControl={activeProject && selectedFolder && syncFolder && activeProject.folders.includes(syncFolder)
-                  && !syncFolder.startsWith("notesdive-external:") && !query && !recentNotes ? <FolderSyncControl
-                    key={`${activeProject.id}:${syncFolder}:${syncPath}`} project={activeProject} folder={syncFolder}
-                    path={syncPath} label={syncTarget?.label ?? selectedFolder} disabled={state.busy || !desktop}
-                    openRequest={treeSyncRequest?.path === selectedFolder ? treeSyncRequest : undefined}
-                    onOpenRequestHandled={() => setTreeSyncRequest(null)}
-                    run={async (link) => {
-                      let result: Awaited<ReturnType<typeof runFolderSync>> | undefined;
-                      const ok = await session.close(async () => {
-                        try {
-                          result = await runFolderSync(activeProject.id, link.id, projects.library ?? null);
-                          setProjects(result.context);
-                          setRefresh(value => value + 1);
-                          window.dispatchEvent(new Event("notesdive-remarkable-changed"));
-                        } finally { await reloadProjects(); }
-                      });
-                      if (!ok || !result) throw new Error(session.getSnapshot().error || "Save or close your open note before synchronising.");
-                      return result;
-                    }}
-                    save={async (link) => {
-                      const remarkableSync = [...(activeProject.remarkableSync ?? []).filter((current) => current.id !== link.id), link];
-                      const ok = await saveProjects({ ...projects, projects: projects.projects.map((project) =>
-                        project.id === activeProject.id ? { ...project, remarkableSync } : project) });
-                      if (!ok) throw new Error(session.getSnapshot().error || "Could not save sync setup. Resolve the open note first.");
-                    }} /> : undefined}
+                  && !syncFolder.startsWith("notesdive-external:") && !query && !recentNotes
+                  ? folderSyncControl(activeProject, syncFolder, syncPath, syncTarget?.label ?? selectedFolder,
+                    treeSyncRequest?.path === selectedFolder ? treeSyncRequest : undefined) : undefined}
               />
               {documentReader}
             </div>
