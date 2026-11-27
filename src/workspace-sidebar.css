@@ -1,0 +1,163 @@
+.workspace-sidebar {
+  --workspace-sidebar-width: 214px;
+  --workspace-sidebar-selection: #e8e0ef;
+  --workspace-sidebar-ink: #544163;
+  flex: 0 0 var(--workspace-sidebar-width);
+  position: relative;
+  z-index: 3;
+  min-width: 0;
+  min-height: 0;
+  background: #f4f1f5;
+  border-right: 1px solid var(--border);
+}
+
+.workspace-sidebar.is-collapsed { --workspace-sidebar-width: 56px; }
+
+.workspace-sidebar-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 9px;
+  overflow: auto;
+}
+
+.workspace-sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.workspace-sidebar-brand strong { margin-right: auto; }
+.workspace-sidebar-brand .icon-button, .workspace-sidebar-project .icon-button { flex-shrink: 0; }
+
+.workspace-sidebar-heading {
+  margin: 3px 0 4px;
+  padding-inline: 8px;
+  color: #685b71;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.workspace-sidebar-switch,
+.workspace-sidebar-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: 7px;
+  text-align: left;
+  color: #42394a;
+}
+
+.workspace-sidebar-switch {
+  margin-bottom: 5px;
+  min-height: 38px;
+  border: 1px solid var(--border);
+  background: #fdfcfd;
+}
+.workspace-sidebar-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.workspace-sidebar-symbol {
+  flex: 0 0 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--project-color, #735587) 16%, #fff);
+  color: color-mix(in srgb, var(--project-color, #735587) 75%, #27212b);
+}
+
+.workspace-sidebar-links { display: grid; gap: 2px; }
+.workspace-sidebar-link:hover, .workspace-sidebar-switch:hover { background: #eee8f2; }
+.workspace-sidebar-link[aria-current="page"], .workspace-sidebar-link[aria-pressed="true"] {
+  background: var(--workspace-sidebar-selection);
+  color: var(--workspace-sidebar-ink);
+  font-weight: 600;
+}
+.workspace-sidebar-count {
+  margin-left: auto;
+  color: #685b71;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.workspace-sidebar-general {
+  margin-top: 10px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+}
+.workspace-sidebar-bottom { display: grid; gap: 2px; margin-top: auto; padding-top: 9px; }
+
+.workspace-sidebar.is-collapsed .workspace-sidebar-label,
+.workspace-sidebar.is-collapsed .workspace-sidebar-count { display: none; }
+.workspace-sidebar.is-collapsed .workspace-sidebar-brand,
+.workspace-sidebar.is-collapsed :is(.workspace-sidebar-inner .workspace-sidebar-link, .workspace-sidebar-switch) {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.workspace-sidebar-popover {
+  position: absolute;
+  left: calc(100% + 4px);
+  width: min(278px, calc(100vw - var(--workspace-sidebar-width) - 13px));
+  max-height: calc(100% - 76px);
+  overflow: auto;
+  padding: 7px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fdfcfd;
+  box-shadow: 0 7px 26px #291d3526;
+}
+.workspace-sidebar-picker { top: 69px; }
+.workspace-sidebar.is-collapsed .workspace-sidebar-picker { top: 48px; }
+.workspace-sidebar-project {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px;
+}
+.workspace-sidebar-project .workspace-sidebar-link { overflow-wrap: anywhere; }
+.workspace-sidebar-all-projects { margin-top: 5px; }
+.workspace-sidebar-status { bottom: 39px; padding: 12px; }
+.workspace-sidebar-status strong { color: #42394a; }
+.rail-memory { display: grid; gap: 7px; margin: 8px 0 0; color: #685b71; font-size: 12px; font-variant-numeric: tabular-nums; }
+.rail-memory > div { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.rail-memory dd { margin: 0; font-weight: 600; }
+.rail-memory abbr { text-decoration: none; }
+.rail-memory meter { width: 40px; height: 8px; }
+
+@media (max-width: 850px) {
+  .workspace-sidebar:not(.is-collapsed) { --workspace-sidebar-width: 162px; }
+}
+
+.workspace-sidebar.is-collapsed .workspace-sidebar-count.has-tasks {
+  display: block;
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--workspace-sidebar-ink);
+  font-size: 0;
+}
+
+/* On small windows Research can open above the workspace while both sidebars are in use. */
+@media (max-width: 850px) {
+  .app-shell:has(.workspace-sidebar:not(.is-collapsed)) { position: relative; }
+  .workspace-sidebar:not(.is-collapsed) ~ .research-sidebar:not([hidden]) {
+    position: absolute;
+    inset: 0 28px 0 auto;
+    z-index: 4;
+    box-shadow: -4px 0 16px #291d3518;
+  }
+}

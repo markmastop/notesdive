@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import JSZip from "jszip";
 import { writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
@@ -12,6 +12,24 @@ const githubRelease = (version: string) => ({
   assets: [{ name: "NotesDive-macOS-Apple-Silicon.dmg", state: "uploaded", size: 100,
     browser_download_url: `https://github.com/markmastop/notesdive/releases/download/v${version}/NotesDive-macOS-Apple-Silicon.dmg` }],
 });
+const workspaceSwitcher = (page: Page) => page.getByRole("button", { name: /^Switch workspace ·/ });
+const projectPicker = (page: Page) => page.locator("#workspace-project-picker");
+async function openProjectPicker(page: Page) {
+  if (await workspaceSwitcher(page).getAttribute("aria-expanded") !== "true") await workspaceSwitcher(page).click();
+}
+async function chooseOpenProject(page: Page, name: string) {
+  await openProjectPicker(page);
+  await projectPicker(page).getByRole("button", { name: `Open project ${name}`, exact: true }).click();
+}
+async function closeOpenProject(page: Page, name: string) {
+  await openProjectPicker(page);
+  await projectPicker(page).getByRole("button", { name: `Close project ${name}`, exact: true }).click();
+}
+async function entireLibrary(page: Page) {
+  await openProjectPicker(page);
+  await projectPicker(page).getByRole("button", { name: "Entire library", exact: true }).click();
+}
+
 test.beforeEach(async ({ page }) => {
   await page.route("https://api.github.com/repos/markmastop/notesdive/releases/latest", (route) => route.fulfill({
     json: githubRelease("0.8.0"),
@@ -1606,7 +1624,7 @@ test("project selection scopes project Files and Tasks while Home remains global
     app.secondFiles["report.html"] = "<h1>Project report</h1>";
   });
   await page.getByRole("region", { name: "My projects" }).getByRole("button").filter({ hasText: "Only research" }).click();
-  await expect(page.getByLabel("Selected project")).toContainText("Only research");
+  await expect(workspaceSwitcher(page)).toHaveAccessibleName(/Only research/);
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Project files", exact: true }).click();
   const files = page.getByRole("region", { name: "Notes overview" });
   const folders = page.getByRole("navigation", { name: "File folders" });
@@ -1625,7 +1643,7 @@ test("project selection scopes project Files and Tasks while Home remains global
   await expect(page.getByRole("region", { name: "Continue working" })).toContainText("Fieldnotes");
   await page.getByRole("button", { name: "Projects", exact: true }).click();
   await page.locator(".project-select").filter({ hasText: "Both folders" }).click();
-  await expect(page.getByLabel("Selected project")).toContainText("Both folders");
+  await expect(workspaceSwitcher(page)).toHaveAccessibleName(/Both folders/);
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Project files", exact: true }).click();
   await expect(files).toContainText("Fieldnotes/Plan.md");
   await expect(files).toContainText("Projects/Plan.md");
@@ -1639,7 +1657,7 @@ test("project selection scopes project Files and Tasks while Home remains global
   await page.getByRole("button", { name: "Back to notes", exact: true }).click();
   await page.screenshot({ path: `test-results/project-scope-files-${testInfo.project.name}.png` });
   await page.setViewportSize({ width: 760, height: 520 });
-  await expect(page.getByLabel("Selected project")).toBeVisible();
+  await expect(workspaceSwitcher(page)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: `test-results/project-scope-compact-${testInfo.project.name}.png` });
   await page.getByRole("button", { name: "Project tasks", exact: true }).click();
@@ -1651,11 +1669,12 @@ test("project selection scopes project Files and Tasks while Home remains global
   await expect.poll(() => page.evaluate(() => (window as any).__test.secondFiles["Plan.md"])).toContain("[x] Research task");
   expect(await page.evaluate(() => (window as any).__test.files["Plan.md"])).toContain("[x] Field task");
   await page.reload();
-  await expect(page.getByLabel("Selected project")).toContainText("Both folders");
-  await page.getByRole("button", { name: "Close project Both folders", exact: true }).click();
-  await expect(page.getByLabel("Selected project")).toContainText("Only research");
-  await page.getByRole("button", { name: "Close project Only research", exact: true }).click();
-  await expect(page.getByLabel("Selected project")).toHaveCount(0);
+  await chooseOpenProject(page, "Both folders");
+  await expect(workspaceSwitcher(page)).toHaveAccessibleName(/Both folders/);
+  await closeOpenProject(page, "Both folders");
+  await expect(workspaceSwitcher(page)).toHaveAccessibleName(/Only research/);
+  await closeOpenProject(page, "Only research");
+  await expect(workspaceSwitcher(page)).toHaveAccessibleName(/Entire library/);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("test-projects")!).active)).toBeNull();
 });
 
@@ -1663,6 +1682,7 @@ test("the navigation rail updates the Mac memory meter across views", async ({ p
   await page.clock.install();
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main navigation" });
+  await nav.getByRole("button", { name: "System status" }).click();
   const memory = nav.getByRole("meter", { name: "Mac memory used" });
   await expect(memory).toHaveAttribute("aria-valuetext", "8 / 16 GiB");
   await expect(nav.getByText("Used", { exact: true })).toBeVisible();
@@ -1678,6 +1698,7 @@ test("the navigation rail updates the Mac memory meter across views", async ({ p
     });
   });
   await page.clock.runFor(5_000);
+  await nav.getByRole("button", { name: "System status" }).click();
   await expect(memory).toHaveAttribute("aria-valuetext", "10 / 16 GiB");
   await expect(nav.getByText("63%", { exact: true })).toBeVisible();
   await expect(nav.getByText("6 GiB", { exact: true })).toBeVisible();
@@ -1826,7 +1847,7 @@ test("project settings support shared folders, detaching, and compact windows", 
   await settings.getByLabel("Default folder for new notes").scrollIntoViewIfNeeded();
   await page.screenshot({ path: `test-results/project-folders-${testInfo.project.name}.png` });
   await page.getByRole("button", { name: "Save project", exact: true }).click();
-  await expect(page.locator(".project-bookmark.project-violet .lucide-car-front")).toBeVisible();
+  await expect(page.locator(".workspace-sidebar-switch.project-violet .lucide-car-front")).toBeVisible();
   expect(await page.evaluate(async () => (await (window as any).__TAURI_INTERNALS__.invoke("load_projects")).projects.find((project: any) => project.name === "Research revised")))
     .toMatchObject({ color: "violet", icon: "car" });
   await expect(page.locator(".project-folders")).not.toContainText("/test/Fieldnotes");
@@ -1835,7 +1856,7 @@ test("project settings support shared folders, detaching, and compact windows", 
   await expect(page.getByRole("complementary", { name: "Your projects" })).toHaveCount(0);
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Projects", exact: true }).click();
   await expect(page.locator(".project-select")).toHaveCount(2);
-  await page.getByRole("button", { name: "Project overview", exact: true }).click();
+  await chooseOpenProject(page, "Research project");
   await page.setViewportSize({ width: 760, height: 520 });
   await expect(page.getByRole("textbox", { name: "Search project" })).toBeVisible();
   expect(await page.locator(".projects-page").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -2412,6 +2433,7 @@ test("folder sync setup confirms, persists and pauses without transferring files
   await page.goto("/");
   await page.reload();
   const showFolder = async () => {
+    await chooseOpenProject(page, "Summa");
     await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Project files", exact: true }).click();
     const tree = page.getByRole("navigation", { name: "File folders" });
     await tree.getByRole("button", { name: "Toggle folder Fieldnotes", exact: true }).click();
@@ -2467,6 +2489,7 @@ test("folder sync setup requires a project destination and inherits parent confi
   });
   await page.goto("/");
   await page.reload();
+  await chooseOpenProject(page, "Summa");
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Project files", exact: true }).click();
   const tree = page.getByRole("navigation", { name: "File folders" });
   await tree.getByRole("button", { name: "Folder Fieldnotes", exact: true }).click();
@@ -2482,6 +2505,7 @@ test("folder sync setup requires a project destination and inherits parent confi
     localStorage.setItem("test-projects", JSON.stringify(config));
   });
   await page.reload();
+  await chooseOpenProject(page, "Summa");
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Project files", exact: true }).click();
   await tree.getByRole("button", { name: "Toggle folder Fieldnotes", exact: true }).click();
   await tree.getByRole("button", { name: "Folder Fieldnotes/Ideas", exact: true }).click();
@@ -2571,6 +2595,7 @@ test("project links reMarkable folders and combines read-only cloud files and ty
   await expect(page.getByRole("button", { name: "reMarkable folder Work", exact: true })).toBeVisible();
   await page.reload();
   await page.evaluate(() => { (window as any).__test.remarkable.connected = true; });
+  await chooseOpenProject(page, "Cloud project");
   await page.getByRole("button", { name: "Project files", exact: true }).click();
   await expect(tree.getByRole("button", { name: "Folder reMarkable · Work", exact: true })).toBeVisible();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("test-projects")!).projects[0].remarkableFolders)).toEqual([{ id: "work", name: "Work" }]);
@@ -2590,6 +2615,7 @@ test("missing or disconnected project cloud folders keep local files available w
   });
   await page.goto("/");
   await page.reload();
+  await chooseOpenProject(page, "Cloud project");
   await page.getByRole("button", { name: "Project files", exact: true }).click();
   const files = page.getByRole("region", { name: "Notes overview" });
   await expect(files.getByRole("button", { name: "Welcome", exact: true })).toBeVisible();
@@ -2989,10 +3015,8 @@ test("global navigation remains complete beside local, empty and cloud-only proj
   await expect(scope).toContainText("Local only");
   await expect(files).toContainText("Unique local");
   await expect(files).not.toContainText("Quick sheets");
-  const projectGroup = nav.getByRole("group", { name: "Project: Local only", exact: true });
-  const allGroup = nav.getByRole("group", { name: "All work", exact: true });
-  // Global navigation stays above the selected project group.
-  expect((await allGroup.boundingBox())!.y).toBeLessThan((await projectGroup.boundingBox())!.y);
+  await expect(workspaceSwitcher(page)).toHaveAccessibleName(/Local only/);
+  await expect(nav.getByRole("button", { name: "All files", exact: true })).toHaveCount(0);
   await expect(page.locator(".main-panel")).toHaveClass(/project-workspace project-rose/);
   await expect(nav.getByRole("button", { name: "Open folder", exact: true })).toHaveCount(0);
   await nav.getByRole("button",{name:"Home",exact:true}).click();
@@ -3000,7 +3024,7 @@ test("global navigation remains complete beside local, empty and cloud-only proj
   await page.evaluate(() => (window as any).__test.cancelFolderPicker());
   await page.getByRole("button",{name:"Open folder",exact:true}).click();
   await expect(nav.getByRole("button",{name:"Home",exact:true})).toHaveAttribute("aria-current", "page");
-  await expect(page.getByLabel("Selected project")).toContainText("Local only");
+  await expect(workspaceSwitcher(page)).toHaveAccessibleName(/Entire library/);
   await page.getByRole("button",{name:"Open folder",exact:true}).click();
   await expect(nav.getByRole("button",{name:"All files",exact:true})).toHaveAttribute("aria-current", "page");
   await expect(files).toContainText("Quick sheets");
@@ -3012,13 +3036,12 @@ test("global navigation remains complete beside local, empty and cloud-only proj
   await nav.getByRole("button",{name:"reMarkable",exact:true}).click();
   await expect(page.getByRole("button",{name:"Document Quick sheets",exact:true})).toBeVisible();
   await expect(scope).toContainText("Entire reMarkable library");
-  await expect(nav).not.toHaveClass(/project-navigation/);
-  await expect(page.getByLabel("Selected project")).toContainText("Local only");
+  await expect(workspaceSwitcher(page)).toHaveAccessibleName(/Entire library/);
   await nav.getByRole("button",{name:"All files",exact:true}).click();
   await expect(files).toContainText("Quick sheets");
   await expect(files).toContainText("Unique local");
-  await page.getByRole("button",{name:"Open project Local only",exact:true}).click();
-  await expect(nav).toHaveClass(/project-navigation/);
+  await chooseOpenProject(page, "Local only");
+  await expect(workspaceSwitcher(page)).toHaveAccessibleName(/Local only/);
   await nav.getByRole("button",{name:"Projects",exact:true}).click();
   await page.locator(".project-select").filter({hasText:"Empty project"}).click();
   await nav.getByRole("button",{name:"Project files",exact:true}).click();
@@ -3040,10 +3063,10 @@ test("global navigation remains complete beside local, empty and cloud-only proj
   await expect(nav.getByRole("button",{name:"App settings",exact:true})).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({path:`test-results/navigation-project-${testInfo.project.name}.png`});
-  await page.getByRole("button",{name:"Close project Cloud only",exact:true}).click();
-  await page.getByRole("button",{name:"Close project Empty project",exact:true}).click();
-  await page.getByRole("button",{name:"Close project Local only",exact:true}).click();
-  await expect(page.getByLabel("Selected project")).toHaveCount(0);
+  await closeOpenProject(page, "Cloud only");
+  await closeOpenProject(page, "Empty project");
+  await closeOpenProject(page, "Local only");
+  await expect(workspaceSwitcher(page)).toHaveAccessibleName(/Entire library/);
   await expect(nav.getByRole("button",{name:"Project files",exact:true})).toHaveCount(0);
   await expect(scope).toContainText("All added local folders");
   await expect(files).toContainText("Quick sheets");
@@ -3092,51 +3115,50 @@ test("navigation badges keep global and project counts independent and ignore se
   await page.goto("/");
   await page.reload();
   const nav = page.getByRole("navigation", { name: "Main navigation" });
-  const count = (name: string) => nav.getByRole("button", { name, exact: true }).locator(".rail-badge");
-  await expect(count("Projects")).toHaveText("1");
-  await expect(count("All files")).toHaveText("7");
-  await expect(count("Project files")).toHaveText("4");
-  await expect(count("reMarkable")).toHaveText("0");
+  const count = (name: string) => nav.getByRole("button", { name, exact: true });
+  await expect(count("Projects")).toHaveAccessibleDescription("Projects: 1");
+  await expect(count("All files")).toHaveAccessibleDescription("All files: 7");
+  await expect(count("reMarkable")).toHaveAccessibleDescription("reMarkable: 0");
   await page.evaluate(() => (window as any).__test.external("Welcome.md", "# Local\n- [ ] Local task\n- [x] Finished task"));
-  await expect(count("All tasks")).toHaveText("2");
-  await expect(count("Project tasks")).toHaveText("1");
-  await nav.getByRole("button", { name: "Project files", exact: true }).click();
+  await expect(count("All tasks")).toHaveAccessibleDescription("All tasks: 2");
+  await chooseOpenProject(page, "Research");
+  await expect(count("Project tasks")).toHaveAccessibleDescription("Project tasks: 1");
+  await count("Project files").click();
   await page.getByPlaceholder("Search names or content").fill("Research");
-  await expect(count("Project files")).toHaveText("4");
-  await expect(count("All files")).toHaveText("7");
-  await nav.getByRole("button", { name: "Project tasks", exact: true }).click();
+  await expect(count("Project files")).toHaveAccessibleDescription("Project files: 4");
+  await count("Project tasks").click();
   await page.getByRole("checkbox", { name: "Complete: Compare the sources", exact: true }).click();
-  await expect(count("Project tasks")).toHaveText("0");
-  await expect(count("All tasks")).toHaveText("1");
-  await nav.getByRole("button", { name: "Home", exact: true }).click();
-  await expect(count("All files")).toHaveText("7");
-  await expect(count("Project files")).toHaveText("4");
+  await expect(count("Project tasks")).toHaveAccessibleDescription("Project tasks: 0");
+  await entireLibrary(page);
+  await expect(count("All tasks")).toHaveAccessibleDescription("All tasks: 1");
+  await expect(count("All tasks")).toHaveAttribute("aria-current", "page");
+  await expect(count("All files")).toHaveAccessibleDescription("All files: 7");
 });
 
 test("navigation badges refresh reMarkable documents without downloading pages and mark unread tasks", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main navigation" });
-  const count = (name: string) => nav.getByRole("button", { name, exact: true }).locator(".rail-badge");
-  await expect(count("All files")).toHaveText("3");
-  await expect(count("All tasks")).toHaveText("0");
+  const count = (name: string) => nav.getByRole("button", { name, exact: true });
+  await expect(count("All files")).toHaveAccessibleDescription("All files: 3");
+  await expect(count("All tasks")).toHaveAccessibleDescription("All tasks: 0");
   await page.evaluate(() => { (window as any).__test.remarkable.connected = true; });
   await nav.getByRole("button", { name: "reMarkable", exact: true }).click();
-  await expect(count("reMarkable")).toHaveText("3");
-  await expect(count("All files")).toHaveText("6");
-  await expect(count("All tasks")).toHaveText("0+");
+  await expect(count("reMarkable")).toHaveAccessibleDescription("reMarkable: 3");
+  await expect(count("All files")).toHaveAccessibleDescription("All files: 6");
+  await expect(count("All tasks")).toHaveAccessibleDescription(/^All tasks: 0 or more/);
   expect(await page.evaluate(() => (window as any).__test.remarkable.calls.filter((call: string) => call.startsWith("remarkable_preview")))).toEqual([]);
   await page.evaluate((data) => { (window as any).__test.remarkable.pageData = [data, data, data, data]; }, readFileSync(new URL("./fixtures/remarkable/v6-sample.rm", import.meta.url)).toString("base64"));
   await nav.getByRole("button", { name: "All tasks", exact: true }).click();
-  await expect(count("All tasks")).toHaveText("8");
+  await expect(count("All tasks")).toHaveAccessibleDescription("All tasks: 8");
   await nav.getByRole("button", { name: "reMarkable", exact: true }).click();
   await page.evaluate(() => { const rm = (window as any).__test.remarkable; rm.items = rm.items.filter((item: any) => item.id !== "inbox"); });
   await page.getByRole("button", { name: "Refresh reMarkable", exact: true }).click();
-  await expect(count("reMarkable")).toHaveText("2");
-  await expect(count("All files")).toHaveText("5");
+  await expect(count("reMarkable")).toHaveAccessibleDescription("reMarkable: 2");
+  await expect(count("All files")).toHaveAccessibleDescription("All files: 5");
   await page.getByRole("button", { name: "Disconnect", exact: true }).click();
-  await expect(count("reMarkable")).toHaveText("0");
-  await expect(count("All files")).toHaveText("3");
-  await expect(count("All tasks")).toHaveText("0");
+  await expect(count("reMarkable")).toHaveAccessibleDescription("reMarkable: 0");
+  await expect(count("All files")).toHaveAccessibleDescription("All files: 3");
+  await expect(count("All tasks")).toHaveAccessibleDescription("All tasks: 0");
 });
 
 
@@ -3150,20 +3172,21 @@ test("navigation badges include linked reMarkable folders without double-countin
   await page.goto("/"); await page.reload();
   await page.evaluate((data) => { const rm = (window as any).__test.remarkable; rm.connected = true; rm.pageData = [data, data, data, data]; window.dispatchEvent(new Event("notesdive-remarkable-changed")); }, readFileSync(new URL("./fixtures/remarkable/v6-sample.rm", import.meta.url)).toString("base64"));
   const nav = page.getByRole("navigation", { name: "Main navigation" });
-  const count = (name: string) => nav.getByRole("button", { name, exact: true }).locator(".rail-badge");
-  await expect(count("All files")).toHaveText("6");
-  await expect(count("Project files")).toHaveText("2");
-  await expect(count("Project tasks")).toHaveText("0+");
-  await nav.getByRole("button", { name: "Project tasks", exact: true }).click();
-  await expect(count("Project tasks")).toHaveText("6");
-  await expect(count("All tasks")).toHaveText("6+");
-  await nav.getByRole("button", { name: "All tasks", exact: true }).click();
-  await expect(count("All tasks")).toHaveText("8");
-  await expect(count("Project tasks")).toHaveText("6");
+  const count = (name: string) => nav.getByRole("button", { name, exact: true });
+  await expect(count("All files")).toHaveAccessibleDescription("All files: 6");
+  await chooseOpenProject(page, "Notebooks");
+  await expect(count("Project files")).toHaveAccessibleDescription("Project files: 2");
+  await expect(count("Project tasks")).toHaveAccessibleDescription(/^Project tasks: 0 or more/);
+  await count("Project tasks").click();
+  await expect(count("Project tasks")).toHaveAccessibleDescription("Project tasks: 6");
+  await entireLibrary(page);
+  await expect(count("All tasks")).toHaveAccessibleDescription("All tasks: 8");
+  await chooseOpenProject(page, "Notebooks");
+  await expect(count("Project tasks")).toHaveAccessibleDescription("Project tasks: 6");
 });
 
 
-test("project bookmarks keep multiple projects open, switch scope, persist and close individually", async ({ page }, testInfo) => {
+test("the sidebar remembers collapse and keeps Files and Tasks when switching workspaces", async ({ page }, testInfo) => {
   await page.addInitScript(() => {
     if (localStorage.getItem("test-projects")) return;
     const base = { description: "", pinned: false, archived: false };
@@ -3173,58 +3196,69 @@ test("project bookmarks keep multiple projects open, switch scope, persist and c
     ] }));
   });
   await page.goto("/"); await page.reload();
-  const tabs = page.getByRole("group", { name: "Open projects", exact: true });
+  const tabs = projectPicker(page).getByRole("group", { name: "Open projects", exact: true, includeHidden: true });
   const nav = page.getByRole("navigation", { name: "Main navigation" });
+  await openProjectPicker(page);
   await expect(tabs.getByRole("button", { name: "Open project Field work", exact: true })).toBeVisible();
   await nav.getByRole("button", { name: "Projects", exact: true }).click();
   await page.locator(".project-select").filter({ hasText: "Research" }).click();
-  await expect(tabs.locator(".project-bookmark")).toHaveCount(2);
+  await expect(tabs.locator(".workspace-sidebar-project")).toHaveCount(2);
   await nav.getByRole("button", { name: "Project files", exact: true }).click();
-  await expect(nav.getByRole("button", { name: "Project files", exact: true }).locator(".rail-badge")).toHaveText("4");
-  await tabs.getByRole("button", { name: "Open project Field work", exact: true }).click();
-  await expect(nav.getByRole("button", { name: "Project overview", exact: true })).toHaveAttribute("aria-current", "page");
-  await expect(nav.getByRole("button", { name: "Project files", exact: true }).locator(".rail-badge")).toHaveText("3");
-  await expect(nav.getByRole("button", { name: "All files", exact: true }).locator(".rail-badge")).toHaveText("7");
+  await expect(nav.getByRole("button", { name: "Project files", exact: true })).toHaveAccessibleDescription("Project files: 4");
+  await chooseOpenProject(page, "Field work");
+  await expect(nav.getByRole("button", { name: "Project files", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("button", { name: "Project files", exact: true })).toHaveAccessibleDescription("Project files: 3");
+  await entireLibrary(page);
+  await expect(nav.getByRole("button", { name: "All files", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("button", { name: "All files", exact: true })).toHaveAccessibleDescription("All files: 7");
+  await nav.getByRole("button", { name: "All tasks", exact: true }).click();
+  await chooseOpenProject(page, "Field work");
+  await expect(nav.getByRole("button", { name: "Project tasks", exact: true })).toHaveAttribute("aria-current", "page");
+  await nav.getByRole("button", { name: "Collapse sidebar" }).click();
+  await openProjectPicker(page);
   await expect(tabs.getByRole("button", { name: "Open project Field work", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(tabs.getByRole("button", { name: "Open project Research", exact: true })).toHaveAttribute("aria-pressed", "false");
-  await tabs.getByRole("button", { name: "Close project Research", exact: true }).click();
-  await expect(tabs.locator(".project-bookmark")).toHaveCount(1);
-  await expect(page.getByLabel("Selected project")).toContainText("Field work");
+  await closeOpenProject(page, "Research");
+  await expect(tabs.locator(".workspace-sidebar-project")).toHaveCount(1);
+  await expect(workspaceSwitcher(page)).toHaveAccessibleName(/Field work/);
   await nav.getByRole("button", { name: "Projects", exact: true }).click();
   await page.locator(".project-select").filter({ hasText: "Research" }).click();
-  await tabs.getByRole("button", { name: "Open project Field work", exact: true }).click();
+  await chooseOpenProject(page, "Field work");
   await page.reload();
-  await expect(tabs.locator(".project-bookmark")).toHaveCount(2);
-  await tabs.getByRole("button", { name: "Open project Research", exact: true }).click();
-  await expect(page.getByLabel("Selected project")).toContainText("Research");
+  await expect(nav.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+  await expect(tabs.locator(".workspace-sidebar-project")).toHaveCount(2);
+  await chooseOpenProject(page, "Research");
+  await expect(workspaceSwitcher(page)).toHaveAccessibleName(/Research/);
   await page.setViewportSize({ width: 760, height: 520 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: `test-results/multiple-project-tabs-${testInfo.project.name}.png` });
-  await tabs.getByRole("button", { name: "Close project Research", exact: true }).click();
-  await expect(tabs.locator(".project-bookmark")).toHaveCount(1);
-  await expect(page.getByLabel("Selected project")).toContainText("Field work");
-  await tabs.getByRole("button", { name: "Close project Field work", exact: true }).click();
+  await closeOpenProject(page, "Research");
+  await expect(tabs.locator(".workspace-sidebar-project")).toHaveCount(1);
+  await expect(workspaceSwitcher(page)).toHaveAccessibleName(/Field work/);
+  await closeOpenProject(page, "Field work");
   await expect(tabs).toHaveCount(0);
   await page.reload();
   await expect(tabs).toHaveCount(0);
   await nav.getByRole("button", { name: "Home", exact: true }).click();
   await page.getByRole("region", { name: "My projects" }).getByRole("button").filter({ hasText: "Research" }).click();
-  await expect(tabs.locator(".project-bookmark")).toHaveCount(1);
-  await expect(page.getByLabel("Selected project")).toContainText("Research");
-  await expect(nav.getByRole("button", { name: "All files", exact: true }).locator(".rail-badge")).toHaveText("7");
+  await expect(tabs.locator(".workspace-sidebar-project")).toHaveCount(1);
+  await expect(workspaceSwitcher(page)).toHaveAccessibleName(/Research/);
+  await nav.getByRole("button", { name: "Expand sidebar" }).click();
+  await page.reload();
+  await expect(nav.getByRole("button", { name: "Collapse sidebar" })).toBeVisible();
 });
 
-test("project bookmarks stay with their library and archived projects leave the margin", async ({ page }) => {
+test("the project picker keeps open projects per library and removes archived projects", async ({ page }) => {
   await page.goto("/");
   await createResearchProject(page);
-  const tabs = page.getByRole("group", { name: "Open projects", exact: true });
+  const tabs = projectPicker(page).getByRole("group", { name: "Open projects", exact: true, includeHidden: true });
   await expect(tabs).toContainText("Research project");
   await showSettings(page);
   await page.getByRole("combobox", { name: "Current library" }).selectOption("");
   await expect(tabs).toHaveCount(0);
   await page.getByRole("combobox", { name: "Current library" }).selectOption("/test/libraries/Test library");
   await expect(tabs).toContainText("Research project");
-  await tabs.getByRole("button", { name: "Open project Research project", exact: true }).click();
+  await chooseOpenProject(page, "Research project");
   await page.getByRole("button", { name: "Archive project", exact: true }).click();
   await expect(tabs).toHaveCount(0);
   await page.reload();
@@ -3232,20 +3266,23 @@ test("project bookmarks stay with their library and archived projects leave the 
 });
 
 
-test("the selected project bookmark stays in view when many projects are open", async ({ page }) => {
+test("the project picker scrolls the selected project into view", async ({ page }) => {
   await page.addInitScript(() => {
-    const projects = Array.from({ length: 8 }, (_, index) => ({ id: `project-${index}`, name: `Project ${index}`, description: "", color: "sage", pinned: false, archived: false, folders: [], defaultFolder: null }));
-    if (!localStorage.getItem("test-projects")) localStorage.setItem("test-projects", JSON.stringify({ library: null, revision: "legacy", active: "project-7", projects }));
+    const projects = Array.from({ length: 20 }, (_, index) => ({ id: `project-${index}`, name: `Project ${index}`, description: "", color: "sage", pinned: false, archived: false, folders: [], defaultFolder: null }));
+    if (!localStorage.getItem("test-projects")) localStorage.setItem("test-projects", JSON.stringify({ library: null, revision: "legacy", active: "project-19", projects }));
     localStorage.setItem("notesdive-open-projects", JSON.stringify({ null: projects.map((project) => project.id) }));
   });
   await page.setViewportSize({ width: 760, height: 520 });
   await page.goto("/"); await page.reload();
-  const tabs = page.getByRole("group", { name: "Open projects", exact: true });
-  await expect(tabs.locator(".project-bookmark")).toHaveCount(8);
-  await expect(tabs.getByRole("button", { name: "Open project Project 7", exact: true })).toBeInViewport();
+  const tabs = projectPicker(page).getByRole("group", { name: "Open projects", exact: true, includeHidden: true });
+  await expect(tabs.locator(".workspace-sidebar-project")).toHaveCount(20);
+  await chooseOpenProject(page, "Project 19");
+  await openProjectPicker(page);
+  await expect(tabs.getByRole("button", { name: "Open project Project 19", exact: true })).toBeInViewport();
   await expect(tabs.getByRole("button", { name: "Open project Project 0", exact: true })).not.toBeInViewport();
   await page.getByRole("button", { name: "Projects", exact: true }).click();
   await page.locator(".project-select").filter({ hasText: /^Project 0/ }).click();
+  await openProjectPicker(page);
   await expect(tabs.getByRole("button", { name: "Open project Project 0", exact: true })).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
@@ -3277,6 +3314,7 @@ test("manual folder sync transfers a note and reports failures and conflicts", a
       return original(command, args);
     };
   }, Buffer.from(samplePdf()).toString("base64"));
+  await chooseOpenProject(page, "Summa");
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Project files", exact: true }).click();
   const tree = page.getByRole("navigation", { name: "File folders" });
   await tree.getByRole("button", { name: "Toggle folder Fieldnotes", exact: true }).click();
@@ -3307,6 +3345,7 @@ test("folder sync cloud twin opens the shared setup from its tree icon", async (
   }] })));
   await page.goto("/"); await page.reload();
   await page.evaluate(() => { (window as any).__test.remarkable.connected = true; window.dispatchEvent(new Event("notesdive-remarkable-changed")); });
+  await chooseOpenProject(page, "Summa");
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Project files", exact: true }).click();
   const tree = page.getByRole("navigation", { name: "File folders" });
   await tree.getByRole("button", { name: "Toggle folder Fieldnotes", exact: true }).click();
@@ -4061,9 +4100,9 @@ test("background scans preserve counts and content while detecting external chan
   await page.clock.install();
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main navigation" });
-  const filesCount = nav.getByRole("button", { name: "All files", exact: true }).locator(".rail-badge");
-  const tasksCount = nav.getByRole("button", { name: "All tasks", exact: true }).locator(".rail-badge");
-  await expect(filesCount).toHaveText("3");
+  const filesCount = nav.getByRole("button", { name: "All files", exact: true });
+  const tasksCount = nav.getByRole("button", { name: "All tasks", exact: true }).locator(".workspace-sidebar-count");
+  await expect(filesCount).toHaveAccessibleDescription("All files: 3");
   await expect(page.getByText("Checking…", { exact: true })).toHaveCount(0);
   await page.evaluate(() => {
     const scans = (window as any).__test.scans;
@@ -4071,7 +4110,7 @@ test("background scans preserve counts and content while detecting external chan
   });
   await page.clock.runFor(15050);
   await expect.poll(() => page.evaluate(() => (window as any).__test.scans.releases.length)).toBe(1);
-  await expect(filesCount).toHaveText("3");
+  await expect(filesCount).toHaveAccessibleDescription("All files: 3");
   await expect(tasksCount).toHaveText("0");
   await expect(page.getByText("Checking tasks…", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Checking…", { exact: true })).toHaveCount(0);
@@ -4126,7 +4165,7 @@ test("project background scans keep the workspace still and task controls usable
   await expect(page.getByText("Checking project folders…", { exact: true })).toHaveCount(0);
   expect(await stream.boundingBox()).toEqual(bounds);
   const nav = page.getByRole("navigation", { name: "Main navigation" });
-  await expect(nav.getByRole("button", { name: "Project tasks", exact: true }).locator(".rail-badge")).toHaveText("1");
+  await expect(nav.getByRole("button", { name: "Project tasks", exact: true }).locator(".workspace-sidebar-count")).toHaveText("1");
   await nav.getByRole("button", { name: "Project tasks", exact: true }).click();
   await expect(page.getByRole("checkbox", { name: "Complete: Compare the sources", exact: true })).toBeEnabled();
   await page.evaluate(() => {
@@ -4215,6 +4254,7 @@ test("Finder warm-open reveals an outside file while browsing a project", async 
   ] })));
   await page.goto("/");
   await page.reload();
+  await chooseOpenProject(page, "Work");
   await page.getByRole("button", { name: "Project files", exact: true }).click();
   await expect(page.locator(".breadcrumb strong")).toHaveText("Project files");
   await page.evaluate(() => (window as any).__test.finderOpen("Research.md"));
@@ -4338,8 +4378,7 @@ test("each project resumes its own view, folder and document across switches and
   });
   await page.goto("/"); await page.reload();
   const nav = page.getByRole("navigation", { name: "Main navigation" });
-  const tabs = page.getByRole("group", { name: "Open projects", exact: true });
-  await tabs.getByRole("button", { name: "Open project Field work", exact: true }).click();
+  await chooseOpenProject(page, "Field work");
   const workspace = page.getByRole("region", { name: "Projects workspace" });
   await workspace.getByRole("tab", { name: /^Files/ }).click();
   const files = workspace.getByRole("region", { name: "Project files" });
@@ -4354,18 +4393,18 @@ test("each project resumes its own view, folder and document across switches and
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('notesdive:project-location:[null,"field"]:workspace') ?? '{}').document?.path)).toBe("Ideas/A quieter workspace.md");
   await page.locator(".project-select").filter({ hasText: "Research" }).click();
   await expect(workspace.getByRole("tab", { name: "Overview", exact: true })).toHaveAttribute("aria-selected", "true");
-  await nav.getByRole("button", { name: "Project tasks", exact: true }).click();
-  await tabs.getByRole("button", { name: "Open project Field work", exact: true }).click();
+  await chooseOpenProject(page, "Field work");
   await expect(workspace.getByRole("tab", { name: /^Files/ })).toHaveAttribute("aria-selected", "true");
   await expect(files.getByRole("button", { name: "Folder Fieldnotes/Ideas", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(workspace.locator(".ProseMirror")).toContainText("Remember this project draft.");
-  await tabs.getByRole("button", { name: "Open project Research", exact: true }).click();
+  await chooseOpenProject(page, "Research");
+  await nav.getByRole("button", { name: "Project tasks", exact: true }).click();
   await expect(nav.getByRole("button", { name: "Project tasks", exact: true })).toHaveAttribute("aria-current", "page");
   await page.reload();
-  await tabs.getByRole("button", { name: "Open project Field work", exact: true }).click();
+  await chooseOpenProject(page, "Field work");
   await expect(workspace.getByRole("tab", { name: /^Files/ })).toHaveAttribute("aria-selected", "true");
   await expect(workspace.locator(".ProseMirror")).toContainText("Less noise.");
-  await tabs.getByRole("button", { name: "Open project Research", exact: true }).click();
+  await chooseOpenProject(page, "Research");
   await expect(nav.getByRole("button", { name: "Project tasks", exact: true })).toHaveAttribute("aria-current", "page");
 });
 
@@ -4398,7 +4437,7 @@ test("workspace panels align in height and all screens fit desktop and compact w
       await fits();
       await page.screenshot({ path: `test-results/layout-${name.replaceAll(" ", "-")}-${size.width}-${testInfo.project.name}.png` });
     }
-    await page.getByRole("button", { name: "Open project Layout review", exact: true }).click();
+    await chooseOpenProject(page, "Layout review");
     await nav.getByRole("button", { name: "Project overview", exact: true }).click();
     await workspace.getByRole("button", { name: "Settings", exact: true }).click();
     await expect(workspace.locator(".project-settings")).toBeVisible();

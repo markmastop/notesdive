@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { NavigationMemory } from "./NavigationMemory";
+import { WorkspaceSidebar, type NavigationCount } from "./WorkspaceSidebar";
 import { NoteFind } from "./NoteFind";
 import { DocumentActionContext, type DocumentAction } from "./DocumentActions";
 import { useProjectTabs } from "./useProjectTabs";
@@ -15,15 +15,10 @@ import {
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  Home,
   Mic,
-  Tablet,
-  Settings,
-  FolderKanban,
   Search,
   Maximize2,
   Minimize2,
-  ListTodo,
   PanelLeftClose,
   PanelLeftOpen,
   Check,
@@ -59,7 +54,6 @@ import { renderMarkdown } from "./markdown";
 import { isMarp } from "./isMarp";
 import { openWebLink } from "./webLinks";
 import { showLocalImages } from "./localImages";
-import brandMark from "../src-tauri/app-icon.svg?url";
 import { UpdateNotice } from "./UpdateNotice";
 
 import { toggleTodo, type Todo } from "./todos";
@@ -106,9 +100,9 @@ type ProjectLocation = {
 };
 const locationKey = (library: string | null | undefined, id: string) =>
   `notesdive:project-location:${JSON.stringify([library ?? null, id])}:workspace`;
-const readLocation = (library: string | null | undefined, id: string): ProjectLocation | null => {
+const readLocation = (key: string): ProjectLocation | null => {
   try {
-    const value = JSON.parse(localStorage.getItem(locationKey(library, id)) ?? "null");
+    const value = JSON.parse(localStorage.getItem(key) ?? "null");
     return value && ["projects", "notes", "todos"].includes(value.tab) ? value : null;
   } catch { return null; }
 };
@@ -139,10 +133,6 @@ export default function App() {
   const [requestedContext, setContext] = useState<ViewContext>("all");
   const selected = selectedProject(projects);
   const projectTabs = useProjectTabs(projects, projectsReady);
-  const projectBookmarksRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    projectBookmarksRef.current?.querySelector<HTMLElement>('[aria-label="Selected project"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [selected?.id, projectTabs.projects.length]);
   const context = contextFor(tab, requestedContext, selected);
   const activeProject = context === "project" ? selected : undefined;
   const roots = allFolders(projects, workspaces, state.folder);
@@ -180,10 +170,13 @@ export default function App() {
   const [pendingProjectFile, setPendingProjectFile] = useState<{ folder: string; path: string; inline?: boolean } | null>(null);
   const [locationRequest, setLocationRequest] = useState<{ id: string; location: ProjectLocation | null } | null>(null);
   const resumeProject = (id: string) => {
-    const location = readLocation(projects.library, id);
+    const key = locationKey(projects.library, id);
+    const previous = readLocation(key);
+    const keepView = tab === "notes" || tab === "todos";
+    const location = !keepView || previous?.tab === tab ? previous : readLocation(`${key}:${tab}`);
     setLocationRequest({ id, location });
     setContext("project");
-    setTab(location?.tab ?? "projects");
+    setTab(keepView ? tab : location?.tab ?? "projects");
   };
   const selectProject = async (id: string) => {
     if (projects.active !== id) return saveProjects({ ...projects, active: id }, true);
@@ -199,6 +192,14 @@ export default function App() {
     });
     if (ok && next.active !== projects.active && next.active) rememberProject(next.active);
     return ok;
+  };
+  const closeProjectTab = async (id: string) => {
+    if (selected?.id === id) {
+      const remaining = projectTabs.projects.filter((project) => project.id !== id);
+      if (!await saveProjects({ ...projects, active: remaining.at(-1)?.id ?? null }, !!activeProject)) return false;
+    }
+    projectTabs.close(id);
+    return true;
   };
   const chooseProjectFolder = async () => {
     let folder: Folder | null = null;
@@ -298,6 +299,7 @@ export default function App() {
   const navigate = (next: Page, nextContext: ViewContext = "all") => {
     if (libraryEditing) return;
     void session.close(async () => {
+      setLocationRequest(null);
       setContext(contextFor(next, nextContext, selected));
       setTab(next);
       if (next === "notes") {
@@ -323,20 +325,14 @@ export default function App() {
   const selectedCloudIds = new Set(projectCloud.entries.map((entry) => entry.remarkableId));
   const globalTasks = [...allLocal.tasks, ...cloudTasks].filter((task) => !task.checked).length;
   const selectedTasks = [...selectedLocal.tasks, ...cloudTasks.filter((task) => selectedCloudIds.has(task.remarkableId))].filter((task) => !task.checked).length;
-  const globalBadges = {
-    projects: { count: projects.projects.filter((project) => !project.archived).length, partial: false },
+  const globalBadges: Record<"notes" | "todos", NavigationCount> = {
     notes: { count: allLocal.loading || allCloud.loading ? null : allLocal.inventory.length + allCloud.entries.length, partial: !!allLocal.error || !!allLocal.unavailable.length || !!allCloud.warnings.length },
     todos: { count: allLocal.loading || allCloud.loading ? null : globalTasks, partial: !!allLocal.error || !!allLocal.warnings.length || allCloud.entries.some((entry) => !cloudReadIds.has(entry.remarkableId!)) || !!allCloud.warnings.length },
-    remarkable: { count: allCloud.loading ? null : allCloud.entries.length, partial: !!allCloud.warnings.length },
   };
-  const projectBadges = {
+  const projectBadges: typeof globalBadges = {
     notes: { count: selectedLocal.loading || projectCloud.loading ? null : selectedLocal.inventory.length + projectCloud.entries.length, partial: !!selectedLocal.error || !!selectedLocal.unavailable.length || !!projectCloud.warnings.length },
     todos: { count: selectedLocal.loading || projectCloud.loading ? null : selectedTasks, partial: !!selectedLocal.error || !!selectedLocal.warnings.length || projectCloud.entries.some((entry) => !cloudReadIds.has(entry.remarkableId!)) || !!projectCloud.warnings.length },
   };
-  const badgeDescription = (value: { count: number | null; partial: boolean } | undefined, label: string) => value
-    ? value.count === null ? `${label}: counting…` : `${label}: ${value.count}${value.partial ? (label.toLowerCase().includes("tasks") ? " or more; some sources are unavailable or reMarkable tasks have not been fully read. Open Tasks to read notebook tasks." : " or more; some sources are unavailable.") : ""}`
-    : label;
-  const badge = (value: { count: number | null; partial: boolean } | undefined) => value && <span className="rail-badge" aria-hidden="true">{value.count === null ? "…" : `${new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(value.count)}${value.partial ? "+" : ""}`}</span>;
   const remarkableScope = activeProject || tab === "projects" ? projectCloud : allCloud;
   const rootLabels = new Map(!activeProject && projects.library ? projects.projects.filter((project) => !project.archived).flatMap((project) => project.folders.filter((folder) => folder.startsWith(`${projects.library}/projects/`) && !folder.slice(`${projects.library}/projects/`.length).includes("/")).map((folder) => [folder, project.name] as const)) : []);
   const homeOwners = (resource: { folder: string; remarkableId?: string }) => projects.projects.filter((project) => !project.archived &&
@@ -546,7 +542,17 @@ export default function App() {
         ? assetSelection ?? (state.note && state.folder ? { folder: state.folder.path, path: state.note.path } : null) : null,
       remarkable: viewDocument ? remarkableSelection : null,
     };
-    try { localStorage.setItem(locationKey(projects.library, activeProject.id), JSON.stringify(location)); }
+    try {
+      const key = locationKey(projects.library, activeProject.id);
+      const previous = readLocation(key);
+      // Preserve the last view from versions that stored one location per project.
+      if (previous && previous.tab !== location.tab && !localStorage.getItem(`${key}:${previous.tab}`)) {
+        localStorage.setItem(`${key}:${previous.tab}`, JSON.stringify(previous));
+      }
+      const value = JSON.stringify(location);
+      localStorage.setItem(key, value);
+      localStorage.setItem(`${key}:${location.tab}`, value);
+    }
     catch { /* A storage failure must not prevent switching projects. */ }
   }, [scopeKey, tab, selectedFolder, recentNotes, query, focusDocument, viewDocument, assetSelection, remarkableSelection, state.note, state.busy, locationRequest]);
   // A Finder open can change the active folder and project context. Reveal it
@@ -1150,74 +1156,19 @@ export default function App() {
   return (
     <DocumentActionContext.Provider value={documentAction}><div className="app-shell">
       {trashedDocument && <div className="document-toast" role="status">Document moved to Trash <button onClick={() => void restoreDocument()}>Undo</button><button aria-label="Dismiss notification" onClick={() => setTrashedDocument(null)}>×</button></div>}
-      {projectTabs.projects.length > 0 && <div ref={projectBookmarksRef} className="project-bookmarks" role="group" aria-label="Open projects">
-        {projectTabs.projects.map((project) => <aside key={project.id}
-          className={`project-bookmark project-${project.color}${activeProject?.id === project.id ? "" : " inactive"}`}
-          aria-label={selected?.id === project.id ? "Selected project" : `Project tab ${project.name}`} title={project.name}>
-          <ProjectIcon icon={project.icon} size={14} />
-          <button className="icon-button" aria-label={`Close project ${project.name}`}
-            title={`Close project ${project.name}`} disabled={state.busy || taskBusy || libraryEditing}
-            onClick={() => void (async () => {
-              if (selected?.id === project.id) {
-                const remaining = projectTabs.projects.filter((open) => open.id !== project.id);
-                if (!await saveProjects({ ...projects, active: remaining.at(-1)?.id ?? null }, !!activeProject)) return;
-              }
-              projectTabs.close(project.id);
-            })()}><X size={13} /></button>
-          <button className="project-bookmark-name" aria-label={`Open project ${project.name}`} aria-pressed={activeProject?.id === project.id}
-            disabled={state.busy || taskBusy || libraryEditing} onClick={() => {
-              void selectProject(project.id);
-            }}>{project.name}</button>
-        </aside>)}
-      </div>}
-      <nav className={`navigation-rail${activeProject ? ` project-navigation project-${activeProject.color}` : ""}`} aria-label="Main navigation">
-        <div className="rail-logo" title="NotesDive"><img src={brandMark} alt="" width="30" height="30" /></div>
-        <button className="rail-button rail-home" title="Home" aria-label="Home"
-          aria-current={context === "all" && tab === "home" ? "page" : undefined}
-          disabled={state.busy || taskBusy || libraryEditing} onClick={() => navigate("home", "all")}>
-          <Home size={20} />
-        </button>
-        <div className="rail-group rail-all-group" role="group" aria-label="All work">
-          {([
-            { id: "projects", label: "Projects", Icon: FolderKanban },
-            { id: "todos", label: "All tasks", Icon: ListTodo },
-            { id: "notes", label: "All files", Icon: FileText },
-            { id: "remarkable", label: "reMarkable", Icon: Tablet },
-          ] as const).map(({ id, label, Icon }) => (
-            <button key={id} className="rail-button" title={badgeDescription(globalBadges[id], label)} aria-label={label}
-              aria-description={badgeDescription(globalBadges[id], label)}
-              aria-current={context === "all" && tab === id ? "page" : undefined}
-              disabled={state.busy || taskBusy || libraryEditing} onClick={() => navigate(id, "all")}><Icon size={20} />{badge(globalBadges[id])}</button>
-          ))}
-        </div>
-        {selected && <div className={`rail-group rail-project-group project-${selected.color}`} role="group" aria-label={`Project: ${selected.name}`}>
-          <span className="rail-group-label">PROJECT</span>
-          {([
-            { id: "projects", label: "Project overview", Icon: FolderKanban },
-            { id: "notes", label: "Project files", Icon: FileText },
-            { id: "todos", label: "Project tasks", Icon: ListTodo },
-          ] as const).map(({ id, label, Icon }) => (
-            <button key={id} className="rail-button" title={`${badgeDescription(id === "projects" ? undefined : projectBadges[id], label)} · ${selected.name}`} aria-label={label}
-              aria-description={id === "projects" ? undefined : badgeDescription(projectBadges[id], label)}
-              aria-current={context === "project" && tab === id ? "page" : undefined}
-              disabled={state.busy || taskBusy || libraryEditing} onClick={() => navigate(id, "project")}>{id === "projects" ? <ProjectIcon icon={selected.icon} size={20} /> : <Icon size={20} />}{id !== "projects" && badge(projectBadges[id])}</button>
-          ))}
-        </div>}
-        <button className="rail-button" title="Local transcription" aria-label="Local transcription" onClick={openTranscription}><Mic size={20} /></button>
-        <div className="rail-bottom">
-          <NavigationMemory />
-          <button
-            className="rail-button"
-            title={libraryEditing ? "Save or cancel project settings first" : "Settings"}
-            aria-label="App settings"
-            aria-current={tab === "settings" ? "page" : undefined}
-            disabled={state.busy || taskBusy || libraryEditing}
-            onClick={() => navigate("settings")}
-          >
-            <Settings size={20} />
-          </button>
-        </div>
-      </nav>
+      <WorkspaceSidebar
+        page={tab}
+        activeProject={activeProject}
+        openProjects={projectTabs.projects}
+        counts={activeProject ? projectBadges : globalBadges}
+        projectCount={projects.projects.filter((project) => !project.archived).length}
+        remarkableCount={{ count: allCloud.loading ? null : allCloud.entries.length, partial: !!allCloud.warnings.length }}
+        disabled={state.busy || taskBusy || libraryEditing}
+        onNavigate={navigate}
+        onSelectProject={selectProject}
+        onCloseProject={closeProjectTab}
+        onTranscribe={openTranscription}
+      />
       <main className={`main-panel${activeProject ? ` project-workspace project-${activeProject.color}` : ""}`}>
         <header className="topbar">
           {tab === "notes" && (
