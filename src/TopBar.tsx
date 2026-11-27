@@ -68,7 +68,6 @@ export function TopBar({ logo, fullscreen = false, page, context, projects, allP
     { page: "remarkable", label: "reMarkable", badge: counts.remarkable },
   ];
   const projectSubs: Sub[] = [
-    { page: "projects", label: "Overview", name: "Project overview" },
     { page: "notes", label: "Files", name: "Project files", badge: counts.projectNotes },
     { page: "todos", label: "Tasks", name: "Project tasks", badge: counts.projectTodos },
   ];
@@ -96,8 +95,9 @@ export function TopBar({ logo, fullscreen = false, page, context, projects, allP
         const active = !homeActive && project.id === activeId;
         return <div key={project.id} className={`topbar-tab project-${project.color}${active ? " active" : ""}`} title={project.name}
           role="group" aria-label={project.id === activeId ? "Selected project" : `Project tab ${project.name}`}>
-          <button className="topbar-tab-name" aria-current={active ? "true" : undefined} aria-label={`Open project ${project.name}`} disabled={busy}
-            onClick={() => selectProject(project.id)}>
+          <button className="topbar-tab-name" aria-current={active ? (page === "projects" ? "page" : "true") : undefined} aria-label={`Open project ${project.name}`} disabled={busy}
+            title={active ? `${project.name} · project overview` : project.name}
+            onClick={() => active ? navigate("projects", "project") : selectProject(project.id)}>
             <span className="topbar-tab-dot" aria-hidden="true"><ProjectIcon icon={project.icon} size={12} /></span>
             <span className="topbar-tab-label">{project.name}</span>
           </button>

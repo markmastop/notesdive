@@ -21,6 +21,19 @@ async function goGlobal(page: AppPage, name: "Projects" | "All files" | "All tas
 }
 /** Project views show on the active project tab; open the selected project first when Home is active. */
 async function goProject(page: AppPage, name: "Project overview" | "Project files" | "Project tasks") {
+  if (name === "Project overview") {
+    // The active project's name opens its overview; a first click selects the project, a second opens the overview.
+    const tab = page.getByRole("group", { name: "Selected project" }).getByRole("button", { name: /^Open project / });
+    if (await tab.getAttribute("aria-current") !== "page") {
+      if (!await tab.getAttribute("aria-current")) {
+        await tab.click();
+        await expect(tab).toHaveAttribute("aria-current", /^(true|page)$/);
+      }
+      if (await tab.getAttribute("aria-current") !== "page") await tab.click();
+    }
+    await expect(tab).toHaveAttribute("aria-current", "page");
+    return;
+  }
   const target = mainNav(page).getByRole("button", { name, exact: true });
   if (!await target.isVisible()) await page.getByRole("group", { name: "Selected project" }).getByRole("button", { name: /^Open project / }).click();
   await target.click();

@@ -3410,3 +3410,4 @@ button svg {
 .note-edit-button { height: 30px; padding: 0 14px; }
 .document-task-count { margin-left: 8px; padding: 1px 7px; border-radius: 9px; background: #eef3fa; color: #1f5e99; font-size: 11px; font-weight: 500; vertical-align: 1px; }
 .topbar-home-icon { background: var(--focus-accent, #5c3d22); }
+.topbar-tab.active .topbar-tab-name[aria-current="page"] { background: var(--focus-selected); }
